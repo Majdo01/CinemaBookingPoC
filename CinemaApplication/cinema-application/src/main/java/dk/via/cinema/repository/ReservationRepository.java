@@ -2,6 +2,7 @@ package dk.via.cinema.repository;
 
 import dk.via.cinema.entity.ReservationEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -17,4 +18,10 @@ public interface ReservationRepository
    * what makes a duplicate reservation impossible.
    */
   boolean existsByScreening_IdAndSeatNumber(Long screeningId, String seatNumber);
+
+  /**
+   * Deletes a reservation by its ID and returns the number of deleted records.
+   */
+  @Transactional
+  long removeById(Long reservationId);
 }
