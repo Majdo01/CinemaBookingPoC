@@ -31,4 +31,12 @@ public interface ReservationRepository
    */
   @Transactional
   long removeById(Long reservationId);
+
+
+  List<ReservationEntity> findByStudentEmailOrderByIdAsc(String studentEmail);
+
+  @Transactional
+  long removeByIdAndStudentEmail(
+          Long reservationId,
+          String studentEmail);
 }

@@ -9,6 +9,7 @@ import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
@@ -287,6 +288,95 @@ public class ScreeningGrpcService
           screeningId, exception);
       responseObserver.onError(internal(
           "The reserved seats could not be loaded."));
+    }
+  }
+
+  @Override
+  public void getReservationsByEmail(GetReservationsByEmailRequest request,
+                                     StreamObserver<GetReservationsByEmailResponse> responseObserver) {
+    String studentEmail = request.getStudentEmail().trim().toLowerCase(Locale.ROOT);
+
+    if (studentEmail.length() > MAX_TEXT_LENGTH || !STUDENT_EMAIL_PATTERN.matcher(studentEmail).matches())
+    {
+      invalidArgument(responseObserver, "Student email must be a valid email address");
+      return;
+    }
+    try {
+        GetReservationsByEmailResponse.Builder result = GetReservationsByEmailResponse.newBuilder();
+
+        for (ReservationEntity entity: reservationRepository.findByStudentEmailOrderByIdAsc(studentEmail))
+        {
+          ReservationDetails details = ReservationDetails.newBuilder().setReservation(toProto(entity)).setScreening(toProto(entity.getScreening()))
+                  .build();
+
+          result.addReservations(details);
+        }
+
+        responseObserver.onNext(result.build());
+        responseObserver.onCompleted();
+    }
+    catch (Exception exception)
+    {
+      log.error("Loading student reservations failed", exception);
+
+      responseObserver.onError(internal("The reservations could not be loaded"));
+    }
+
+
+  }
+
+
+  public void cancelReservation(CancelReservationRequest request, StreamObserver<CancelReservationResponse> responseObserver)
+  {
+    long reservationId = request.getReservationId();
+
+    String studentEmail = request.getStudentEmail().trim().toLowerCase(Locale.ROOT);
+
+    if (reservationId<=0)
+    {
+      invalidArgument(responseObserver, "Reservation ID must be greater than zero.");
+      return;
+    }
+
+    if (studentEmail.length() > MAX_TEXT_LENGTH
+            || !STUDENT_EMAIL_PATTERN.matcher(studentEmail).matches()) {
+
+      invalidArgument(responseObserver,
+              "studentEmail must be a valid email address.");
+      return;
+    }
+
+    try{
+      long deletedCount = reservationRepository.removeByIdAndStudentEmail(reservationId,studentEmail);
+
+      if (deletedCount == 0)
+      {
+        responseObserver.onError(Status.NOT_FOUND.withDescription("The reservation does not exist or no longer available.")
+                .asRuntimeException());
+        return;
+      }
+
+      CancelReservationResponse response =
+              CancelReservationResponse.newBuilder()
+                      .setSuccess(true)
+                      .setMessage("Reservation cancelled successfully.")
+                      .build();
+
+      responseObserver.onNext(response);
+      responseObserver.onCompleted();
+    }
+    catch (DataAccessResourceFailureException exception)
+    {
+      log.error("Database unavailable during cancellation", exception);
+
+      responseObserver.onError(Status.UNAVAILABLE.withDescription("The reservation could not be cancelled. Please try again").asRuntimeException());
+    }
+
+    catch (Exception exception)
+    {
+      log.error("Cancelling reservation {} failed", reservationId, exception);
+
+      responseObserver.onError(internal("The reservation could not be cancelled"));
     }
   }
 

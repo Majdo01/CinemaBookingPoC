@@ -68,9 +68,36 @@ message ReservedSeatsResponse {
   repeated Reservation reservations = 1;
 }
 
+message CancelReservationRequest {
+  int64 reservation_id = 1;
+  string student_email = 2;
+}
+
+message CancelReservationResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+message GetReservationsByEmailRequest{
+  string student_email = 1;
+}
+
+message ReservationDetails {
+  Reservation reservation = 1;
+  Screening screening = 2;
+}
+
+message GetReservationsByEmailResponse {
+  repeated ReservationDetails reservations = 1;
+}
+
+
+
 service ScreeningService {
   rpc ListScreenings(EmptyRequest) returns (ScreeningList);
   rpc CreateScreening(CreateScreeningRequest) returns (CreateScreeningResponse);
   rpc CreateReservation(CreateReservationRequest) returns (CreateReservationResponse);
   rpc GetReservedSeats(ReservedSeatsRequest) returns (ReservedSeatsResponse);
+  rpc GetReservationsByEmail(GetReservationsByEmailRequest) returns (GetReservationsByEmailResponse);
+  rpc CancelReservation(CancelReservationRequest) returns (CancelReservationResponse);
 }
