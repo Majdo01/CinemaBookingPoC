@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using Bunit;
 using CinemaClient.Components.Pages.Student;
+using CinemaClient.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace CinemaClient.Tests;
@@ -26,6 +27,7 @@ public class ReserveSeatTests : BunitContext
 
         Services.AddSingleton<IHttpClientFactory>(
             new StubHttpClientFactory(handler));
+        Services.AddScoped<ReservationConfirmationService>();
     }
 
     [Fact]

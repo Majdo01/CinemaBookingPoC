@@ -2,6 +2,7 @@ package dk.via.cinema.repository;
 
 import dk.via.cinema.entity.ReservationEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -24,4 +25,10 @@ public interface ReservationRepository
    * (screening_id, student_email) is the final protection.
    */
   boolean existsByScreening_IdAndStudentEmail(Long screeningId, String studentEmail);
+
+  /**
+   * Deletes a reservation by its ID and returns the number of deleted records.
+   */
+  @Transactional
+  long removeById(Long reservationId);
 }

@@ -1,4 +1,5 @@
 using CinemaClient.Components;
+using CinemaClient.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -13,6 +14,8 @@ builder.Services.AddHttpClient("CinemaApi", client =>
 {
     client.BaseAddress = new Uri(cinemaApiBaseUrl);
 });
+
+builder.Services.AddScoped<ReservationConfirmationService>();
 
 var app = builder.Build();
 

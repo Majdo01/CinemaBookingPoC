@@ -1,6 +1,7 @@
 package dk.via.cinema.entity;
 
 import jakarta.persistence.*;
+import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "reservations")
@@ -49,6 +50,14 @@ public class ReservationEntity {
 
   public ScreeningEntity getScreening() {
     return screening;
+  }
+
+  public String getMovieTitle() {
+    return screening.getMovieTitle();
+  }
+
+  public LocalDateTime getStartTime() {
+    return screening.getStartTime();
   }
 
   public String getSeatNumber() {
