@@ -2,7 +2,6 @@
 @namespace CinemaClient.Components.Pages.Student
 @rendermode InteractiveServer
 @using System.Net
-@using System.Text.Json.Serialization
 @using CinemaClient.Models
 @using Microsoft.AspNetCore.Components.Forms
 @inject IHttpClientFactory HttpClientFactory
@@ -165,9 +164,33 @@ else
         <div class="alert alert-danger">@errorMessage</div>
     }
 
-    @if (!string.IsNullOrEmpty(confirmationMessage))
+    @if (confirmedReservation is not null && screening is not null)
     {
-        <div class="alert alert-success">@confirmationMessage</div>
+        <div class="alert alert-success mt-3" role="status">
+
+            <h4>Reservation confirmed!</h4>
+
+            <p>Your seat has been successfully reserved.</p>
+
+            <hr />
+
+            <p><strong>Reservation ID:</strong> @confirmedReservation.Id</p>
+
+            <p><strong>Student:</strong> @confirmedReservation.FirstName @confirmedReservation.LastName</p>
+
+            <p><strong>Email:</strong> @confirmedReservation.StudentEmail</p>
+
+            <p><strong>Movie:</strong> @screening.MovieTitle</p>
+
+            <p><strong>Date:</strong> @screening.DisplayDate</p>
+
+            <p><strong>Start time:</strong> @screening.DisplayTime</p>
+
+            <p><strong>Room:</strong> @screening.Room</p>
+
+            <p><strong>Seat:</strong> @confirmedReservation.SeatNumber</p>
+
+        </div>
     }
 
     <div class="d-flex gap-2 mt-3">
@@ -199,7 +222,7 @@ else
     private ScreeningDto? screening;
     private ReservationFormModel form = new();
     private SeatSelection? selection;
-    private string? confirmationMessage;
+    private ReservationConfirmationDto? confirmedReservation;
     private string? errorMessage;
     private string? seatMapError;
     private bool isLoading = true;
@@ -250,7 +273,7 @@ else
         screeningMissing = false;
         screening = null;
         selection = null;
-        confirmationMessage = null;
+        confirmedReservation = null;
         errorMessage = null;
         seatMapError = null;
         reservedSeats.Clear();
@@ -340,7 +363,7 @@ else
 
         // Exactly one seat per student: picking another seat replaces this one.
         selection = new SeatSelection(seat.Row, seat.Number);
-        confirmationMessage = null;
+        confirmedReservation = null;
         errorMessage = null;
     }
     
@@ -350,35 +373,38 @@ else
     }
 
     private async Task ConfirmAsync()
+{
+    if (screening is null || isSubmitting)
     {
-        if (screening is null || isSubmitting)
-        {
-            return;
-        }
+        return;
+    }
 
-        if (selection is null)
-        {
-            errorMessage = "Select an available seat before confirming the reservation.";
-            confirmationMessage = null;
-            return;
-        }
+    if (selection is null)
+    {
+        errorMessage = "Select an available seat before confirming the reservation.";
+        confirmedReservation = null;
+        return;
+    }
 
-        int row = selection.Row;
-        int number = selection.Number;
-        string seatNumber = SeatLabel(row, number);
-        string firstName = form.FirstName.Trim();
-        string lastName = form.LastName.Trim();
-        string studentEmail = form.StudentEmail.Trim();
+    int row = selection.Row;
+    int number = selection.Number;
 
-        isSubmitting = true;
-        errorMessage = null;
-        confirmationMessage = null;
+    string seatNumber = SeatLabel(row, number);
+    string firstName = form.FirstName.Trim();
+    string lastName = form.LastName.Trim();
+    string studentEmail = form.StudentEmail.Trim();
 
-        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+    isSubmitting = true;
+    errorMessage = null;
+    confirmedReservation = null;
 
-        try
-        {
-            using HttpResponseMessage response = await client.PostAsJsonAsync(
+    HttpClient client =
+        HttpClientFactory.CreateClient("CinemaApi");
+
+    try
+    {
+        using HttpResponseMessage response =
+            await client.PostAsJsonAsync(
                 $"api/screenings/{ScreeningId}/reservations",
                 new
                 {
@@ -388,69 +414,52 @@ else
                     seatNumber
                 });
 
-            if (response.StatusCode == HttpStatusCode.Created)
-            {
-                confirmationMessage =
-                    $"Seat {seatNumber} is reserved for {firstName} {lastName} — " +
-                    $"{screening.MovieTitle}, {screening.DisplayDate} at {screening.DisplayTime} " +
-                    $"in {screening.Room}.";
+        ReservationResult result =
+            await ConfirmationService.HandleResponseAsync(response);
 
-                selection = null;
+        if (result.IsSuccessful && result.Confirmation is not null)
+        {
+            var confirmation = result.Confirmation;
+
+            if (confirmation.ScreeningId != ScreeningId ||
+                NormalizeSeatLabel(confirmation.SeatNumber) != seatNumber)
+            {
+                errorMessage =
+                    "The returned reservation details do not match your selection. Please refresh seat availability.";
             }
             else
             {
-                string? serverMessage = await ReadErrorAsync(response);
+                confirmedReservation = confirmation;
+                
+                reservedSeats.Add(NormalizeSeatLabel(confirmation.SeatNumber));
 
-                switch (response.StatusCode)
-                {
-                    case HttpStatusCode.Conflict:
-                        // The seat was taken between selection and submission, or
-                        // this student already reserved this screening.
-                        errorMessage = serverMessage
-                                       ?? "This seat was just taken by another student.";
-                        selection = null;
-                        break;
-
-                    case HttpStatusCode.BadRequest:
-                        errorMessage = serverMessage
-                                       ?? "The reservation details are not valid.";
-                        break;
-
-                    case HttpStatusCode.NotFound:
-                        errorMessage = serverMessage
-                                       ?? "This screening is no longer available.";
-                        break;
-
-                    case HttpStatusCode.ServiceUnavailable:
-                        errorMessage =
-                            "The reservation service is unavailable. Please try again later.";
-                        break;
-
-                    default:
-                        // Keep the seat selected so the student can simply try again.
-                        errorMessage = "The reservation could not be saved. Please try again.";
-                        break;
-                }
+                selection = null;
             }
         }
-        catch (Exception exception)
+        else
         {
-            Console.WriteLine(exception);
-            errorMessage = "Could not reach the Cinema API. The reservation was not saved.";
-        }
-        finally
-        {
-            // Always re-read availability, whatever the outcome.
-            await LoadReservedSeatsAsync(client);
-            ClearSelectionIfTaken();
-            isSubmitting = false;
+            errorMessage = result.Message;
+
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                selection = null;
+            }
         }
     }
+    catch (Exception exception)
+    {
+        Console.WriteLine(exception);
 
-    /// <summary>
-    /// A seat that has become reserved since it was selected can no longer be
-    /// submitted, so drop the selection and say why.
-    /// </summary>
+        errorMessage =
+            "The reservation could not be verified. Please refresh seat availability.";
+    }
+    finally
+    {
+        await LoadReservedSeatsAsync(client);
+        ClearSelectionIfTaken();
+        isSubmitting = false;
+    }
+}
     private void ClearSelectionIfTaken()
     {
         if (selection is not { } current)
@@ -466,18 +475,7 @@ else
         }
     }
 
-    private static async Task<string?> ReadErrorAsync(HttpResponseMessage response)
-    {
-        try
-        {
-            ApiError? error = await response.Content.ReadFromJsonAsync<ApiError>();
-            return string.IsNullOrWhiteSpace(error?.Error) ? null : error.Error;
-        }
-        catch
-        {
-            return null;
-        }
-    }
+   
 
     private void BackToScreenings()
     { 
@@ -498,11 +496,7 @@ else
         return value.Trim().Replace(" ", string.Empty).ToUpperInvariant();
     }
 
-    private sealed class ApiError
-    {
-        [JsonPropertyName("error")]
-        public string? Error { get; set; }
-    }
+    
 
     private sealed record SeatSelection(int Row, int Number);
     private sealed record SeatCell(int Row, int Number, string Label, bool Taken, bool Selected);
