@@ -1,0 +1,178 @@
+@startuml class-diagram
+' Cinema Booking PoC - consolidated UML class diagram of the current
+' implementation, for presentation use. Only the main application classes are
+' shown; generated gRPC stubs, protobuf messages, request DTOs, validators and
+' framework internals are deliberately left out.
+'
+' Render with PlantUML 1.2025.4:
+'   java -jar plantuml.jar -tsvg class-diagram.puml
+'   java -jar plantuml.jar -tpng class-diagram.puml
+
+title Cinema Booking PoC — Class Diagram
+
+hide circle
+hide empty members
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam dpi 150
+skinparam classAttributeIconSize 0
+skinparam ArrowFontSize 11
+skinparam nodesep 45
+skinparam ranksep 65
+skinparam packageStyle rectangle
+skinparam noteBackgroundColor #FFFFFF
+skinparam noteBorderColor #000000
+skinparam noteFontColor #000000
+
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  ArrowColor #000000
+  FontColor #000000
+  AttributeFontColor #000000
+  StereotypeFontColor #000000
+}
+
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  StereotypeFontColor #000000
+}
+
+package "Blazor Client\n«CinemaClient»" as Client {
+
+  class "Home" as Home <<component>> {
+    - isLoading : bool
+    - errorMessage : string
+    # OnInitializedAsync() : Task
+    - LoadScreenings() : Task
+  }
+
+  class "CreateScreening" as CreateScreening <<component>> {
+    - isSubmitting : bool
+    - successMessage : string
+    - errorMessage : string
+    # OnInitializedAsync() : Task
+    - SubmitAsync() : Task
+    - LoadScreenings() : Task
+  }
+
+  class "ReserveSeat" as ReserveSeat <<component>> {
+    + ScreeningId : long
+    - reservedSeats : HashSet<string>
+    - form : ReservationFormModel
+    - selection : SeatSelection
+    - isSubmitting : bool
+    - errorMessage : string
+    # OnParametersSetAsync() : Task
+    - LoadAsync() : Task
+    - ConfirmAsync() : Task
+  }
+}
+
+package "C# Web API\n«CinemaApi»" as Api {
+
+  class "ScreeningsController" as ScreeningsController <<controller>> {
+    + GetScreenings() : Task<IActionResult>
+    + CreateScreening(request) : Task<IActionResult>
+  }
+
+  class "ReservationsController" as ReservationsController <<controller>> {
+    + GetReservations(screeningId : long) : Task<IActionResult>
+    + CreateReservation(request) : Task<IActionResult>
+  }
+
+  interface "IScreeningService" as IScreeningService {
+    + GetScreeningsAsync() : Task
+    + CreateScreeningAsync(request) : Task
+  }
+
+  interface "IReservationService" as IReservationService {
+    + CreateReservationAsync(request) : Task
+    + GetReservedSeatsAsync(request) : Task
+  }
+
+  class "ScreeningGrpcService" as ApiScreeningGrpcService <<C# wrapper>> {
+    + GetScreeningsAsync() : Task
+    + CreateScreeningAsync(request) : Task
+  }
+
+  class "ReservationGrpcService" as ReservationGrpcService <<C# wrapper>> {
+    + CreateReservationAsync(request) : Task
+    + GetReservedSeatsAsync(request) : Task
+  }
+}
+
+package "Java Backend\n«CinemaApplication»" as Backend {
+
+  class "ScreeningGrpcService" as JavaScreeningGrpcService <<Java @Service>> {
+    - screeningRepository : ScreeningRepository
+    - reservationRepository : ReservationRepository
+    + listScreenings()
+    + createScreening(request)
+    + createReservation(request)
+    + getReservedSeats(request)
+  }
+
+  interface "ScreeningRepository" as ScreeningRepository <<Spring Data>> {
+  }
+
+  interface "ReservationRepository" as ReservationRepository <<Spring Data>> {
+    + findByScreening_IdOrderByIdAsc(screeningId : Long) : List<ReservationEntity>
+    + existsByScreening_IdAndSeatNumber(screeningId : Long, seatNumber : String) : boolean
+    + existsByScreening_IdAndStudentEmail(screeningId : Long, studentEmail : String) : boolean
+  }
+
+  class "ScreeningEntity" as ScreeningEntity <<@Entity>> {
+    - id : Long
+    - movieTitle : String
+    - startTime : LocalDateTime
+    - room : String
+    + getId() : Long
+    + getMovieTitle() : String
+    + getStartTime() : LocalDateTime
+    + getRoom() : String
+  }
+
+  class "ReservationEntity" as ReservationEntity <<@Entity>> {
+    - id : Long
+    - screening : ScreeningEntity
+    - seatNumber : String
+    - firstName : String
+    - lastName : String
+    - studentEmail : String
+    + getId() : Long
+    + getScreening() : ScreeningEntity
+    + getSeatNumber() : String
+    + getStudentEmail() : String
+  }
+}
+
+' ------------------------------------------------------------------ client
+' --------------------------------------------------------------- client/API
+Home ..> ScreeningsController : «HTTP GET api/screenings»
+CreateScreening ..> ScreeningsController : «HTTP POST api/screenings»
+ReserveSeat ..> ScreeningsController : «HTTP GET api/screenings»
+ReserveSeat ..> ReservationsController : «HTTP»
+
+' -------------------------------------------------------------------- API
+ScreeningsController "1" --> "1" IScreeningService : screeningService
+ReservationsController "1" --> "1" IReservationService : reservationService
+IScreeningService <|.. ApiScreeningGrpcService
+IReservationService <|.. ReservationGrpcService
+
+' ------------------------------------------------------------ API / backend
+ApiScreeningGrpcService ..> JavaScreeningGrpcService : «gRPC :9090»
+ReservationGrpcService ..> JavaScreeningGrpcService : «gRPC :9090»
+
+' ----------------------------------------------------------------- backend
+JavaScreeningGrpcService "1" --> "1" ScreeningRepository : screeningRepository
+JavaScreeningGrpcService "1" --> "1" ReservationRepository : reservationRepository
+ScreeningRepository "1" -- "0..*" ScreeningEntity : manages
+ReservationRepository "1" -- "0..*" ReservationEntity : manages
+ReservationEntity "0..*" --> "1" ScreeningEntity : screening
+
+@enduml

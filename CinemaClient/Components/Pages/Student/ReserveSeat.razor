@@ -1,7 +1,10 @@
-﻿@page "/screenings/{ScreeningId:long}/reserve"
+@page "/screenings/{ScreeningId:long}/reserve"
 @namespace CinemaClient.Components.Pages.Student
 @rendermode InteractiveServer
 @using System.Net
+@using System.Text.Json.Serialization
+@using CinemaClient.Models
+@using Microsoft.AspNetCore.Components.Forms
 @inject IHttpClientFactory HttpClientFactory
 @inject NavigationManager Navigation
 
@@ -40,52 +43,120 @@ else
         </dl>
     </div>
 
-    <ul class="seat-key">
-        <li class="seat-key-item">
-            <span class="seat-key-swatch seat-free"></span> Available
-        </li>
-        <li class="seat-key-item">
-            <span class="seat-key-swatch seat-selected"></span> Selected
-        </li>
-        <li class="seat-key-item">
-            <span class="seat-key-swatch seat-taken"></span> Reserved
-        </li>
-    </ul>
+    <EditForm Model="form" FormName="reserve-seat" OnValidSubmit="ConfirmAsync">
+        <DataAnnotationsValidator />
 
-    <div class="seat-map" role="group" aria-label="Seat map for @screening.Room">
-        @foreach (SeatRow row in Rows)
+        <h2 class="h5 mt-4">Student information</h2>
+
+        <div class="row">
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="firstName">First name</label>
+                <InputText id="firstName"
+                           class="form-control"
+                           autocomplete="given-name"
+                           disabled="@isSubmitting"
+                           @bind-Value="form.FirstName" />
+                <ValidationMessage For="() => form.FirstName" />
+            </div>
+
+            <div class="col-md-6 mb-3">
+                <label class="form-label" for="lastName">Last name</label>
+                <InputText id="lastName"
+                           class="form-control"
+                           autocomplete="family-name"
+                           disabled="@isSubmitting"
+                           @bind-Value="form.LastName" />
+                <ValidationMessage For="() => form.LastName" />
+            </div>
+        </div>
+
+        <div class="mb-3">
+            <label class="form-label" for="studentEmail">Student email</label>
+            <InputText id="studentEmail"
+                       type="email"
+                       class="form-control"
+                       autocomplete="email"
+                       disabled="@isSubmitting"
+                       @bind-Value="form.StudentEmail" />
+            <ValidationMessage For="() => form.StudentEmail" />
+        </div>
+
+        <h2 class="h5 mt-4">Select a seat</h2>
+
+        <ul class="seat-key">
+            <li class="seat-key-item">
+                <span class="seat-key-swatch seat-free"></span> Available
+            </li>
+            <li class="seat-key-item">
+                <span class="seat-key-swatch seat-selected"></span> Selected
+            </li>
+            <li class="seat-key-item">
+                <span class="seat-key-swatch seat-taken"></span> Reserved
+            </li>
+        </ul>
+
+        <div class="seat-map" role="group" aria-label="Seat map for @screening.Room">
+            @foreach (SeatRow row in Rows)
+            {
+                <div class="seat-row" @key="row.Label">
+                    <span class="seat-row-label">@row.Label</span>
+
+                    @foreach (SeatCell seat in row.Seats)
+                    {
+                        <button type="button"
+                                class="seat @(seat.Taken ? "seat-taken" : seat.Selected ? "seat-selected" : "seat-free")"
+                                disabled="@(seat.Taken || isSoldOut || isSubmitting)"
+                                aria-pressed="@seat.Selected.ToString().ToLowerInvariant()"
+                                aria-label="@($"Seat {seat.Label}{(seat.Taken ? ", reserved" : string.Empty)}")"
+                                title="Seat @seat.Label"
+                                @key="seat.Label"
+                                @onclick="() => SelectSeat(seat)">
+                            @seat.Number
+                        </button>
+                    }
+                </div>
+            }
+        </div>
+
+        @if (isSoldOut)
         {
-            <div class="seat-row" @key="row.Label">
-                <span class="seat-row-label">@row.Label</span>
-
-                @foreach (SeatCell seat in row.Seats)
-                {
-                    <button type="button"
-                            class="seat @(seat.Taken ? "seat-taken" : seat.Selected ? "seat-selected" : "seat-free")"
-                            disabled="@(seat.Taken || isSoldOut || isSubmitting)"
-                            aria-pressed="@seat.Selected.ToString().ToLowerInvariant()"
-                            aria-label="@($"Seat {seat.Label}{(seat.Taken ? ", reserved" : string.Empty)}")"
-                            title="Seat @seat.Label"
-                            @key="seat.Label"
-                            @onclick="() => SelectSeat(seat)">
-                        @seat.Number
-                    </button>
-                }
+            <div class="alert alert-warning">
+                This screening is sold out. All seats are reserved.
             </div>
         }
-    </div>
 
-    @if (isSoldOut)
-    {
-        <div class="alert alert-warning">
-            This screening is sold out. All seats are reserved.
+        @if (!string.IsNullOrEmpty(seatMapError))
+        {
+            <div class="alert alert-danger">@seatMapError</div>
+        }
+
+        @if (selection is { } current)
+        {
+            <div class="alert alert-info">
+                Selected seat: <strong>@SeatLabel(current.Row, current.Number)</strong>
+                (row @current.Row, seat @current.Number)
+            </div>
+        }
+        else if (!isSoldOut)
+        {
+            <p class="text-muted">Select one available seat for yourself.</p>
+        }
+
+        <div class="d-flex gap-2 mb-3">
+            <button type="submit"
+                    class="btn btn-primary"
+                    disabled="@(isSubmitting || isSoldOut)">
+                @(isSubmitting ? "Reserving..." : "Confirm reservation")
+            </button>
+
+            <button type="button"
+                    class="btn btn-outline-secondary"
+                    @onclick="ClearSelection"
+                    disabled="@(isSubmitting || selection is null)">
+                Clear selection
+            </button>
         </div>
-    }
-
-    @if (!string.IsNullOrEmpty(seatMapError))
-    {
-        <div class="alert alert-danger">@seatMapError</div>
-    }
+    </EditForm>
 
     @if (!string.IsNullOrEmpty(errorMessage))
     {
@@ -97,38 +168,16 @@ else
         <div class="alert alert-success">@confirmationMessage</div>
     }
 
-    @if (selection is not null && !isSoldOut)
-    {
-        <div class="alert alert-info mt-3">
-            <p>
-                Selected seat: <strong>@SeatLabel(selection.Row, selection.Number)</strong>
-                (row @selection.Row, seat @selection.Number)
-            </p>
-
-            <div class="d-flex gap-2">
-                <button class="btn btn-primary"
-                        @onclick="ConfirmAsync"
-                        disabled="@isSubmitting">
-                    @(isSubmitting ? "Reserving..." : "Confirm reservation")
-                </button>
-
-                <button class="btn btn-outline-secondary"
-                        @onclick="ClearSelection"
-                        disabled="@isSubmitting">
-                    Clear selection
-                </button>
-            </div>
-        </div>
-    }
-
     <div class="d-flex gap-2 mt-3">
-        <button class="btn btn-secondary btn-sm"
-                @onclick="LoadAsync"
+        <button type="button"
+                class="btn btn-secondary btn-sm"
+                @onclick="RefreshSeatsAsync"
                 disabled="@isSubmitting">
             Refresh seats
         </button>
 
-        <button class="btn btn-outline-secondary btn-sm"
+        <button type="button"
+                class="btn btn-outline-secondary btn-sm"
                 @onclick="BackToScreenings"
                 disabled="@isSubmitting">
             Back to screenings
@@ -146,6 +195,7 @@ else
     private readonly HashSet<string> reservedSeats = new(StringComparer.OrdinalIgnoreCase);
 
     private ScreeningDto? screening;
+    private ReservationFormModel form = new();
     private SeatSelection? selection;
     private string? confirmationMessage;
     private string? errorMessage;
@@ -266,7 +316,19 @@ else
             seatMapError = "The reserved seats could not be loaded.";
         }
     }
-    
+
+    private async Task RefreshSeatsAsync()
+    {
+        if (isSubmitting)
+        {
+            return;
+        }
+
+        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+        await LoadReservedSeatsAsync(client);
+        ClearSelectionIfTaken();
+    }
+
     private void SelectSeat(SeatCell seat)
     {
         if (isSubmitting || isSoldOut || seat.Taken)
@@ -274,6 +336,7 @@ else
             return;
         }
 
+        // Exactly one seat per student: picking another seat replaces this one.
         selection = new SeatSelection(seat.Row, seat.Number);
         confirmationMessage = null;
         errorMessage = null;
@@ -286,14 +349,24 @@ else
 
     private async Task ConfirmAsync()
     {
-        if (screening is null || selection is null)
+        if (screening is null || isSubmitting)
         {
+            return;
+        }
+
+        if (selection is null)
+        {
+            errorMessage = "Select an available seat before confirming the reservation.";
+            confirmationMessage = null;
             return;
         }
 
         int row = selection.Row;
         int number = selection.Number;
         string seatNumber = SeatLabel(row, number);
+        string firstName = form.FirstName.Trim();
+        string lastName = form.LastName.Trim();
+        string studentEmail = form.StudentEmail.Trim();
 
         isSubmitting = true;
         errorMessage = null;
@@ -303,34 +376,59 @@ else
 
         try
         {
-            // Same shape as the Java column: one seat string, e.g. "A5".
             using HttpResponseMessage response = await client.PostAsJsonAsync(
                 $"api/screenings/{ScreeningId}/reservations",
-                new { seatNumber });
+                new
+                {
+                    firstName,
+                    lastName,
+                    studentEmail,
+                    seatNumber
+                });
 
-            if (response.IsSuccessStatusCode)
+            if (response.StatusCode == HttpStatusCode.Created)
             {
                 confirmationMessage =
-                    $"Seat {seatNumber} is reserved for " +
+                    $"Seat {seatNumber} is reserved for {firstName} {lastName} — " +
                     $"{screening.MovieTitle}, {screening.DisplayDate} at {screening.DisplayTime} " +
                     $"in {screening.Room}.";
 
                 selection = null;
             }
-            else if (response.StatusCode == HttpStatusCode.Conflict)
-            {
-                errorMessage = "This seat has just been taken by another student.";
-                selection = null;
-            }
-            else if (response.StatusCode == HttpStatusCode.BadRequest)
-            {
-                errorMessage = "The selected seat is not valid for this screening.";
-                selection = null;
-            }
             else
             {
-                // Keep the seat selected so the student can simply try again.
-                errorMessage = "The reservation could not be saved. Please try again.";
+                string? serverMessage = await ReadErrorAsync(response);
+
+                switch (response.StatusCode)
+                {
+                    case HttpStatusCode.Conflict:
+                        // The seat was taken between selection and submission, or
+                        // this student already reserved this screening.
+                        errorMessage = serverMessage
+                                       ?? "This seat was just taken by another student.";
+                        selection = null;
+                        break;
+
+                    case HttpStatusCode.BadRequest:
+                        errorMessage = serverMessage
+                                       ?? "The reservation details are not valid.";
+                        break;
+
+                    case HttpStatusCode.NotFound:
+                        errorMessage = serverMessage
+                                       ?? "This screening is no longer available.";
+                        break;
+
+                    case HttpStatusCode.ServiceUnavailable:
+                        errorMessage =
+                            "The reservation service is unavailable. Please try again later.";
+                        break;
+
+                    default:
+                        // Keep the seat selected so the student can simply try again.
+                        errorMessage = "The reservation could not be saved. Please try again.";
+                        break;
+                }
             }
         }
         catch (Exception exception)
@@ -342,7 +440,40 @@ else
         {
             // Always re-read availability, whatever the outcome.
             await LoadReservedSeatsAsync(client);
+            ClearSelectionIfTaken();
             isSubmitting = false;
+        }
+    }
+
+    /// <summary>
+    /// A seat that has become reserved since it was selected can no longer be
+    /// submitted, so drop the selection and say why.
+    /// </summary>
+    private void ClearSelectionIfTaken()
+    {
+        if (selection is not { } current)
+        {
+            return;
+        }
+
+        if (reservedSeats.Contains(SeatLabel(current.Row, current.Number)))
+        {
+            selection = null;
+            errorMessage ??=
+                "The selected seat is no longer available. Please choose another seat.";
+        }
+    }
+
+    private static async Task<string?> ReadErrorAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            ApiError? error = await response.Content.ReadFromJsonAsync<ApiError>();
+            return string.IsNullOrWhiteSpace(error?.Error) ? null : error.Error;
+        }
+        catch
+        {
+            return null;
         }
     }
 
@@ -363,6 +494,12 @@ else
         }
 
         return value.Trim().Replace(" ", string.Empty).ToUpperInvariant();
+    }
+
+    private sealed class ApiError
+    {
+        [JsonPropertyName("error")]
+        public string? Error { get; set; }
     }
 
     private sealed record SeatSelection(int Row, int Number);

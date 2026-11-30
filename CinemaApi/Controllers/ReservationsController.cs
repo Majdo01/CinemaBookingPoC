@@ -8,20 +8,31 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace CinemaApi.Controllers;
 
+/// <summary>
+/// Reservations of one screening:
+///   GET  api/screenings/{screeningId}/reservations
+///   POST api/screenings/{screeningId}/reservations
+/// The same routes the Blazor client calls.
+/// </summary>
 [ApiController]
-[Route("api/[controller]")]
+[Route("api/screenings/{screeningId:long}/reservations")]
 public class ReservationsController : ControllerBase
 {
     private readonly IReservationService reservationService;
     private readonly ILogger<ReservationsController> logger;
 
-    public ReservationsController(IReservationService reservationService, ILogger<ReservationsController> logger) {
+    public ReservationsController(
+        IReservationService reservationService,
+        ILogger<ReservationsController> logger)
+    {
         this.reservationService = reservationService;
         this.logger = logger;
     }
-    
-    [HttpGet("{screeningId}/seats")]
-    public async Task<IActionResult> GetReservations(long screeningId, CancellationToken cancellationToken)
+
+    [HttpGet]
+    public async Task<IActionResult> GetReservations(
+        long screeningId,
+        CancellationToken cancellationToken)
     {
         if (screeningId <= 0)
         {
@@ -43,7 +54,10 @@ public class ReservationsController : ControllerBase
             {
                 reservation.Id,
                 reservation.ScreeningId,
-                reservation.SeatNumber
+                reservation.SeatNumber,
+                reservation.FirstName,
+                reservation.LastName,
+                reservation.StudentEmail
             });
 
             return Ok(reservations);
@@ -56,16 +70,18 @@ public class ReservationsController : ControllerBase
 
     [HttpPost]
     public async Task<IActionResult> CreateReservation(
+        long screeningId,
         [FromBody] CreateReservationRequestDto request,
         CancellationToken cancellationToken)
     {
-        var errors = CreateReservationRequestValidator.Validate(request);
+        IReadOnlyList<string> validationErrors =
+            CreateReservationRequestValidator.Validate(request, screeningId);
 
-        if (errors.Count > 0)
+        if (validationErrors.Count > 0)
         {
             return GrpcErrorHandler.Error(
                 StatusCodes.Status400BadRequest,
-                string.Join(" ", errors));
+                string.Join(" ", validationErrors));
         }
 
         try
@@ -73,8 +89,13 @@ public class ReservationsController : ControllerBase
             var response = await reservationService.CreateReservationAsync(
                 new CreateReservationRequest
                 {
-                    ScreeningId = request.ScreeningId,
-                    SeatNumber = request.SeatNumber
+                    ScreeningId = screeningId,
+                    SeatNumber = request.SeatNumber.Trim(),
+                    FirstName = request.FirstName.Trim(),
+                    LastName = request.LastName.Trim(),
+                    // Normalising here as well keeps every caller of the API
+                    // from creating a second reservation with different casing.
+                    StudentEmail = request.StudentEmail.Trim().ToLowerInvariant()
                 },
                 cancellationToken);
 
@@ -87,12 +108,17 @@ public class ReservationsController : ControllerBase
                         : response.Message);
             }
 
-            return Ok(new
-            {
-                response.Reservation.Id,
-                response.Reservation.ScreeningId,
-                response.Reservation.SeatNumber
-            });
+            return Created(
+                $"/api/screenings/{screeningId}/reservations",
+                new
+                {
+                    response.Reservation.Id,
+                    response.Reservation.ScreeningId,
+                    response.Reservation.SeatNumber,
+                    response.Reservation.FirstName,
+                    response.Reservation.LastName,
+                    response.Reservation.StudentEmail
+                });
         }
         catch (RpcException exception)
         {

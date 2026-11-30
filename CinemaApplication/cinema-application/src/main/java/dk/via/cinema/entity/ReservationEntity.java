@@ -17,9 +17,27 @@ public class ReservationEntity {
   @Column(name = "seat_number", nullable = false)
   private String seatNumber;
 
-  public ReservationEntity(ScreeningEntity screening, String seatNumber) {
+  @Column(name = "first_name", nullable = false)
+  private String firstName;
+
+  @Column(name = "last_name", nullable = false)
+  private String lastName;
+
+  /** Always trimmed and lower case; the database constraint is per screening. */
+  @Column(name = "student_email", nullable = false)
+  private String studentEmail;
+
+  public ReservationEntity(
+      ScreeningEntity screening,
+      String seatNumber,
+      String firstName,
+      String lastName,
+      String studentEmail) {
     this.screening = screening;
     this.seatNumber = seatNumber;
+    this.firstName = firstName;
+    this.lastName = lastName;
+    this.studentEmail = studentEmail;
   }
 
   public ReservationEntity() {
@@ -35,5 +53,17 @@ public class ReservationEntity {
 
   public String getSeatNumber() {
     return seatNumber;
+  }
+
+  public String getFirstName() {
+    return firstName;
+  }
+
+  public String getLastName() {
+    return lastName;
+  }
+
+  public String getStudentEmail() {
+    return studentEmail;
   }
 }

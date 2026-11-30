@@ -17,4 +17,11 @@ public interface ReservationRepository
    * what makes a duplicate reservation impossible.
    */
   boolean existsByScreening_IdAndSeatNumber(Long screeningId, String seatNumber);
+
+  /**
+   * A student may hold only one seat per screening. Pass the normalised
+   * (trimmed, lower-case) address; the unique constraint on
+   * (screening_id, student_email) is the final protection.
+   */
+  boolean existsByScreening_IdAndStudentEmail(Long screeningId, String studentEmail);
 }

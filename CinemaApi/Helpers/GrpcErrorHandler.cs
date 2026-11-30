@@ -18,6 +18,8 @@ public static class GrpcErrorHandler
         int statusCode = exception.StatusCode switch
         {
             GrpcStatusCode.InvalidArgument => StatusCodes.Status400BadRequest,
+            GrpcStatusCode.NotFound => StatusCodes.Status404NotFound,
+            GrpcStatusCode.AlreadyExists => StatusCodes.Status409Conflict,
             GrpcStatusCode.Unimplemented => StatusCodes.Status501NotImplemented,
             GrpcStatusCode.Unavailable => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status502BadGateway
@@ -28,6 +30,18 @@ public static class GrpcErrorHandler
             GrpcStatusCode.InvalidArgument =>
                 string.IsNullOrWhiteSpace(exception.Status.Detail)
                     ? "The request was rejected by the Cinema application server."
+                    : exception.Status.Detail,
+
+            // Expected business rejections: the server's explanation is useful
+            // to the student and contains nothing internal.
+            GrpcStatusCode.NotFound =>
+                string.IsNullOrWhiteSpace(exception.Status.Detail)
+                    ? "The requested record does not exist."
+                    : exception.Status.Detail,
+
+            GrpcStatusCode.AlreadyExists =>
+                string.IsNullOrWhiteSpace(exception.Status.Detail)
+                    ? "The record already exists."
                     : exception.Status.Detail,
 
             GrpcStatusCode.Unimplemented =>

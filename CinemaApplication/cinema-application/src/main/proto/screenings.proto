@@ -33,17 +33,25 @@ message CreateScreeningResponse {
   Screening screening = 3;
 }
 
-// A reserved seat of one screening. seat_number is the seat label shown to the
-// student, for example "A5".
+// A reservation of one seat by one student. seat_number is the seat label
+// shown to the student, for example "A5". student_email is always stored
+// trimmed and in lower case, so the same student cannot reserve a screening
+// twice by changing the case of their address.
 message Reservation {
   int64 id = 1;
   int64 screening_id = 2;
   string seat_number = 3;
+  string first_name = 4;
+  string last_name = 5;
+  string student_email = 6;
 }
 
 message CreateReservationRequest {
   int64 screening_id = 1;
   string seat_number = 2;
+  string first_name = 3;
+  string last_name = 4;
+  string student_email = 5;
 }
 
 message CreateReservationResponse {

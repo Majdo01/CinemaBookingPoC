@@ -15,6 +15,7 @@ import org.springframework.stereotype.Service;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.Locale;
+import java.util.regex.Pattern;
 
 @Service
 public class ScreeningGrpcService
@@ -26,6 +27,13 @@ public class ScreeningGrpcService
   private static final String START_TIME_FORMAT_MESSAGE =
       "startTime must be a valid ISO-8601 local date-time, "
           + "for example 2026-12-05T21:00:00.";
+
+  /** Matches the validation the C# API applies, so both layers agree. */
+  private static final Pattern STUDENT_EMAIL_PATTERN =
+      Pattern.compile("^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$");
+
+  /** Length of the VARCHAR(255) columns in the reservations table. */
+  private static final int MAX_TEXT_LENGTH = 255;
 
   private final ScreeningRepository screeningRepository;
   private final ReservationRepository reservationRepository;
@@ -126,17 +134,42 @@ public class ScreeningGrpcService
         .trim()
         .toUpperCase(Locale.ROOT);
 
+    String firstName = request.getFirstName().trim();
+    String lastName = request.getLastName().trim();
+
+    // Emails are compared case-insensitively, so the trimmed lower-case form
+    // is what gets checked, stored and returned.
+    String studentEmail = request.getStudentEmail()
+        .trim()
+        .toLowerCase(Locale.ROOT);
+
     if (screeningId <= 0) {
-      responseObserver.onError(Status.INVALID_ARGUMENT
-          .withDescription("screeningId must be the id of an existing screening.")
-          .asRuntimeException());
+      invalidArgument(responseObserver,
+          "screeningId must be the id of an existing screening.");
       return;
     }
 
     if (seatNumber.isEmpty()) {
-      responseObserver.onError(Status.INVALID_ARGUMENT
-          .withDescription("seatNumber must not be empty.")
-          .asRuntimeException());
+      invalidArgument(responseObserver, "seatNumber must not be empty.");
+      return;
+    }
+
+    if (firstName.isEmpty() || firstName.length() > MAX_TEXT_LENGTH) {
+      invalidArgument(responseObserver,
+          "firstName must be 1 to " + MAX_TEXT_LENGTH + " characters.");
+      return;
+    }
+
+    if (lastName.isEmpty() || lastName.length() > MAX_TEXT_LENGTH) {
+      invalidArgument(responseObserver,
+          "lastName must be 1 to " + MAX_TEXT_LENGTH + " characters.");
+      return;
+    }
+
+    if (studentEmail.length() > MAX_TEXT_LENGTH
+        || !STUDENT_EMAIL_PATTERN.matcher(studentEmail).matches()) {
+      invalidArgument(responseObserver,
+          "studentEmail must be a valid email address.");
       return;
     }
 
@@ -159,22 +192,27 @@ public class ScreeningGrpcService
       return;
     }
 
-    String seatTakenMessage =
-        "Seat " + seatNumber + " is already reserved for this screening.";
-
     try {
-      // Fast feedback for the common case. A free seat is not a guarantee, so
-      // the insert below still relies on the database constraint.
+      // Fast feedback for the common cases. Neither check is a guarantee:
+      // two simultaneous requests can both pass them, so the inserts still
+      // rely on the unique constraints.
       if (reservationRepository.existsByScreening_IdAndSeatNumber(
           screeningId, seatNumber)) {
-        responseObserver.onError(Status.ALREADY_EXISTS
-            .withDescription(seatTakenMessage)
-            .asRuntimeException());
+        responseObserver.onError(alreadyExists(
+            seatTakenMessage(seatNumber)));
+        return;
+      }
+
+      if (reservationRepository.existsByScreening_IdAndStudentEmail(
+          screeningId, studentEmail)) {
+        responseObserver.onError(alreadyExists(
+            studentAlreadyReservedMessage(studentEmail)));
         return;
       }
 
       ReservationEntity savedEntity = reservationRepository.save(
-          new ReservationEntity(screening, seatNumber));
+          new ReservationEntity(
+              screening, seatNumber, firstName, lastName, studentEmail));
 
       CreateReservationResponse response = CreateReservationResponse
           .newBuilder()
@@ -187,15 +225,15 @@ public class ScreeningGrpcService
       responseObserver.onCompleted();
 
     } catch (DataIntegrityViolationException exception) {
-      // Another request reserved the same seat between the check and the
-      // insert, and the unique constraint on (screening_id, seat_number)
-      // refused it. That is a duplicate, not a server fault.
-      log.warn("Reservation for screening {} seat {} was rejected by the "
-              + "database constraint",
-          screeningId, seatNumber, exception);
-      responseObserver.onError(Status.ALREADY_EXISTS
-          .withDescription(seatTakenMessage)
-          .asRuntimeException());
+      // Another request took the seat or reserved for the same student
+      // between this request's checks and its insert, and a unique constraint
+      // refused the row. That is a duplicate, not a server fault.
+      log.warn("Reservation for screening {} seat {} and student {} was "
+              + "rejected by a database constraint",
+          screeningId, seatNumber, studentEmail, exception);
+
+      responseObserver.onError(alreadyExists(
+          duplicateMessage(screeningId, seatNumber, studentEmail)));
 
     } catch (Exception exception) {
       // The client only receives a generic message; the cause stays in the log.
@@ -213,9 +251,8 @@ public class ScreeningGrpcService
     long screeningId = request.getScreeningId();
 
     if (screeningId <= 0) {
-      responseObserver.onError(Status.INVALID_ARGUMENT
-          .withDescription("screeningId must be the id of an existing screening.")
-          .asRuntimeException());
+      invalidArgument(responseObserver,
+          "screeningId must be the id of an existing screening.");
       return;
     }
 
@@ -253,6 +290,44 @@ public class ScreeningGrpcService
     }
   }
 
+  /**
+   * Best guess at what the failed insert collided with. Reading the current
+   * state is a convenience only: the insert already failed, so a failed lookup
+   * must not change the outcome.
+   */
+  private String duplicateMessage(
+      long screeningId,
+      String seatNumber,
+      String studentEmail) {
+
+    try {
+      if (reservationRepository.existsByScreening_IdAndStudentEmail(
+          screeningId, studentEmail)) {
+        return studentAlreadyReservedMessage(studentEmail);
+      }
+
+      if (reservationRepository.existsByScreening_IdAndSeatNumber(
+          screeningId, seatNumber)) {
+        return seatTakenMessage(seatNumber);
+      }
+    } catch (Exception exception) {
+      log.warn("Could not tell which constraint rejected the reservation",
+          exception);
+    }
+
+    return seatTakenMessage(seatNumber) + " "
+        + studentAlreadyReservedMessage(studentEmail);
+  }
+
+  private static String seatTakenMessage(String seatNumber) {
+    return "Seat " + seatNumber + " is already reserved for this screening.";
+  }
+
+  private static String studentAlreadyReservedMessage(String studentEmail) {
+    return "The student " + studentEmail
+        + " already has a reservation for this screening.";
+  }
+
   private static Screening toProto(ScreeningEntity entity) {
     return Screening.newBuilder()
         .setId(entity.getId() == null ? 0L : entity.getId())
@@ -271,6 +346,9 @@ public class ScreeningGrpcService
         .setId(entity.getId() == null ? 0L : entity.getId())
         .setScreeningId(screeningId == null ? 0L : screeningId)
         .setSeatNumber(entity.getSeatNumber())
+        .setFirstName(entity.getFirstName())
+        .setLastName(entity.getLastName())
+        .setStudentEmail(entity.getStudentEmail())
         .build();
   }
 
@@ -280,6 +358,20 @@ public class ScreeningGrpcService
     responseObserver.onError(Status.INVALID_ARGUMENT
         .withDescription(description)
         .asRuntimeException());
+  }
+
+  private static void invalidArgument(
+      StreamObserver<?> responseObserver,
+      String description) {
+    responseObserver.onError(Status.INVALID_ARGUMENT
+        .withDescription(description)
+        .asRuntimeException());
+  }
+
+  private static RuntimeException alreadyExists(String description) {
+    return Status.ALREADY_EXISTS
+        .withDescription(description)
+        .asRuntimeException();
   }
 
   private static RuntimeException internal(String description) {
