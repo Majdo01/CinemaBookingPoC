@@ -72,15 +72,9 @@
     </div>
 
     <div class="mb-3">
-        <label class="form-label" for="room">Room</label>
-        <InputSelect id="room" @bind-Value="model.Room" class="form-select">
-            <option value="">-- select a room --</option>
-            @foreach (string room in rooms)
-            {
-                <option value="@room">@room</option>
-            }
-        </InputSelect>
-        <ValidationMessage For="() => model.Room" />
+        <label class="form-label">Auditorium</label>
+        <p class="form-control-plaintext mb-0">@AuditoriumName</p>
+        <div class="form-text">Every screening takes place in @AuditoriumName.</div>
     </div>
 
     @* Task 1: Cancel next to the submit button *@
@@ -109,7 +103,7 @@ else if (!string.IsNullOrEmpty(screeningsError))
 }
 else if (FilteredScreenings.Count == 0)
 {
-    <p>No screenings scheduled for the selected room and date.</p>
+    <p>No screenings scheduled for the selected date.</p>
 }
 else
 {
@@ -146,8 +140,7 @@ else
         "Perfect Days"
     };
 
-    private static readonly string[] rooms = { "Sal 1", "Sal 2", "Sal 3" };
-
+    private const string AuditoriumName = "Auditorium 2";
     private static readonly string[] times = { "10:00", "13:00", "16:00", "18:30", "21:00" };
 
     private ScreeningForm model = new();
@@ -167,24 +160,17 @@ else
         {
             IEnumerable<ScreeningDto> query = screenings;
 
-            if (!string.IsNullOrWhiteSpace(model.Room))
-            {
-                query = query.Where(s =>
-                    string.Equals(s.Room, model.Room, StringComparison.OrdinalIgnoreCase));
-            }
-
             if (model.Date is { } date)
             {
                 query = query.Where(s => s.StartTimeValue.Date == date.Date);
             }
 
             return query
-                .OrderBy(s => s.Room)
-                .ThenBy(s => s.StartTimeValue)
+                .OrderBy(s => s.StartTimeValue)
                 .ToList();
         }
     }
-
+    
     protected override async Task OnInitializedAsync()
     {
         await LoadScreenings();
@@ -234,15 +220,15 @@ else
             DateTime startTime = model.Date!.Value.Date.Add(TimeSpan.Parse(model.Time!));
 
             ScreeningDto? conflict = screenings.FirstOrDefault(s =>
-                string.Equals(s.Room, model.Room, StringComparison.OrdinalIgnoreCase)
+                string.Equals(s.Room, AuditoriumName, StringComparison.OrdinalIgnoreCase)
                 && s.StartTimeValue == startTime);
 
             if (conflict is not null)
             {
                 errorMessage =
-                    $"The auditorium {conflict.Room} is already booked at that time: " +
+                    $"The auditorium is already booked at that time: " +
                     $"\"{conflict.MovieTitle}\", {conflict.DisplayDate} at {conflict.DisplayTime}. " +
-                    "Please choose another time or room.";
+                    "Please choose another time.";
                 return;
             }
 
@@ -250,7 +236,7 @@ else
             {
                 movieTitle = model.MovieTitle,
                 startTime = startTime.ToString("s"),
-                room = model.Room
+                room = AuditoriumName
             };
 
             HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
