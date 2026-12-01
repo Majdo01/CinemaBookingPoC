@@ -1,0 +1,336 @@
+﻿@page "/reservations/cancel"
+@namespace CinemaClient.Components.Pages.Student
+@rendermode InteractiveServer
+@using System.Net
+@using CinemaClient.Models
+@inject IHttpClientFactory HttpClientFactory
+@inject NavigationManager Navigation
+
+<PageTitle>Cancel a seat reservation</PageTitle>
+<h1>Cancel a seat reservation</h1>
+
+@if (isConfirmed)
+{
+    <div class="alert alert-success" role="status">
+        <h2 class="h5">Reservation cancelled</h2>
+        <p class="mb-0">
+            Seat <strong>@cancelledSeat</strong> is available again for other students. 
+        </p>
+    </div>
+    
+    <div class="d-flex gap-2">
+        <button class="btn btn-primary" @onclick="StartOver">Cancel another reservation</button>
+        <button class="btn btn-outline-secondary" @onclick="GoHome">Back to screenings</button>
+    </div>
+}
+else if (selected is not null)
+{
+    <div class="card mb-3">
+        <div class="card-body">
+            <h2 class="h5">Cancel this reservation?</h2>
+            
+            <dl class="row mb-0">
+                <dt class="col-sm-3">Movie</dt>
+                <dd class="col-sm-9">@selected.MovieTitle</dd>
+                
+                <dt class="col-sm-3">Date</dt>
+                <dd class="col-sm-9">@selected.DisplayDate</dd>
+                
+                <dt class="col-sm-3">Start time</dt>
+                <dd class="col-sm-9">@selected.DisplayTime</dd>
+
+                <dt class="col-sm-3">Room</dt>
+                <dd class="col-sm-9">@selected.Room</dd>
+
+                <dt class="col-sm-3">Seat</dt>
+                <dd class="col-sm-9"><strong>@selected.SeatNumber</strong></dd>
+            </dl>
+        </div>
+    </div>
+    
+    <div class="d-flex gap-2">
+        <button class="btn btn-danger" @onclick="ConfirmCancellationAsync" disabled="@isCancelling">
+            @(isCancelling ? "Cancelling..." : "Confirm cancellation")
+        </button>
+
+        <button class="btn btn-outline-secondary" @onclick="BackToList" disabled="@isCancelling">
+            Cancel
+        </button>
+    </div>
+}
+else if (reservations is not null)
+{
+    if (reservations.Count == 0)
+    {
+        <div class="alert alert-warning">
+            No reservations found for this email address.
+        </div>
+
+        <button class="btn btn-outline-secondary" @onclick="StartOver">Use a different email</button>
+    }
+    else
+    {
+        <p class="text-muted">
+            Reservations found for <strong>@searchedEmail</strong>.
+        </p>
+
+        <table class="table table-sm align-middle">
+            <thead>
+            <tr>
+                <th scope="col">Movie</th>
+                <th scope="col">Date</th>
+                <th scope="col">Start time</th>
+                <th scope="col">Room</th>
+                <th scope="col">Seat</th>
+                <th scope="col"></th>
+            </tr>
+            </thead>
+            <tbody>
+            @foreach (StudentReservationDto reservation in reservations)
+            {
+                <tr @key="reservation.Id">
+                    <td>@reservation.MovieTitle</td>
+                    <td>@reservation.DisplayDate</td>
+                    <td>@reservation.DisplayTime</td>
+                    <td>@reservation.Room</td>
+                    <td><strong>@reservation.SeatNumber</strong></td>
+                    <td class="text-end">
+                        <button class="btn btn-outline-primary btn-sm"
+                                @onclick="() => Select(reservation)">
+                            Select
+                        </button>
+                    </td>
+                </tr>
+            }
+            </tbody>
+        </table>
+
+        <button class="btn btn-outline-secondary btn-sm" @onclick="StartOver">
+            Use a different email
+        </button>
+    }
+}
+else
+{
+    <p>Enter the email address you used when you made the reservation.</p>
+
+    <EditForm Model="form" FormName="cancel-lookup" OnValidSubmit="LookUpAsync">
+        <DataAnnotationsValidator />
+
+        <div class="mb-3">
+            <label class="form-label" for="studentEmail">Student email</label>
+            <InputText id="studentEmail"
+                       type="email"
+                       class="form-control"
+                       autocomplete="email"
+                       disabled="@isLoading"
+                       @bind-Value="form.StudentEmail" />
+            <ValidationMessage For="() => form.StudentEmail" />
+        </div>
+
+        <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-primary" disabled="@isLoading">
+                @(isLoading ? "Searching..." : "Find my reservations")
+            </button>
+
+            <button type="button" class="btn btn-outline-secondary" @onclick="GoHome">
+                Cancel
+            </button>
+        </div>
+    </EditForm>
+}
+
+@if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger mt-3" role="alert">@errorMessage</div>
+}
+
+@code {
+    private CancelReservationForm form = new();
+    private List<StudentReservationDto>? reservations;
+
+    private StudentReservationDto? selected;
+    private string searchedEmail = string.Empty;
+
+    private string? cancelledSeat;
+    private string? confirmationMessage;
+    private string? errorMessage;
+    
+    private bool isLoading;
+    private bool isCancelling;
+    private bool isConfirmed;
+
+    private async Task LookUpAsync()
+    {
+        errorMessage = null;
+        isConfirmed = false;
+        selected = null;
+        reservations = null;
+        
+        searchedEmail = (form.StudentEmail ?? string.Empty).Trim().ToLowerInvariant();
+
+        isLoading = true;
+        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+        try
+        {
+            using HttpResponseMessage response = await client.GetAsync(
+                $"api/reservations?email={Uri.EscapeDataString(searchedEmail)}");
+
+            if (response.StatusCode == HttpStatusCode.BadRequest)
+            {
+                errorMessage = await ReadApiErrorAsync(response)
+                               ?? "Please enter a valid email address.";
+                return;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                errorMessage = response.StatusCode == HttpStatusCode.ServiceUnavailable
+                    ? "The reservation service is currently unavailable. Please try again."
+                    : "Your reservations could not be loaded. Please try again.";
+                return;
+            }
+
+            reservations = await response.Content
+                               .ReadFromJsonAsync<List<StudentReservationDto>>()
+                           ?? new List<StudentReservationDto>();
+
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            errorMessage = "Your reservations could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+    
+    private void Select(StudentReservationDto reservation)
+    {
+        selected = reservation;
+        errorMessage = null;
+    }
+
+    private void BackToList()
+    {
+        selected = null;
+        errorMessage = null;
+    }
+
+    private async Task ConfirmCancellationAsync()
+    {
+        if (selected is null || isCancelling)
+        {
+            return;
+        }
+        
+        StudentReservationDto reservation = selected;
+        isCancelling = true;
+        errorMessage = null;
+        
+        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+
+        try
+        {
+            using HttpResponseMessage response = await client.DeleteAsync(
+                $"api/reservations/{reservation.Id}" +
+                $"?email={Uri.EscapeDataString(searchedEmail)}");
+
+            if (response.IsSuccessStatusCode)
+            {
+                cancelledSeat = reservation.SeatNumber;
+                confirmationMessage=
+                    $"Reservation #{reservation.Id} for \"{reservation.MovieTitle}\", " +
+                    $"{reservation.DisplayDate} at {reservation.DisplayTime} " +
+                    $"in {reservation.Room} was cancelled.";
+                
+                selected = null;
+                reservations = null;
+                isConfirmed = true;
+                return;
+            }
+            
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                errorMessage = await ReadApiErrorAsync(response)
+                               ?? "This reservation is no longer active.";
+
+                selected = null;
+                await RefreshListAsync(client);
+                return;
+            }
+            
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                errorMessage = "The reservation could not be cancelled. Please try again.";
+                return;
+            }
+            errorMessage = await ReadApiErrorAsync(response)
+                           ?? "The reservation could not be cancelled. Please try again.";
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine(e);
+            errorMessage = "The reservation could not be cancelled. Please try again.";
+        }
+        finally
+        {
+            isCancelling = false;
+        }
+    }
+
+    private async Task RefreshListAsync(HttpClient client)
+    {
+        try
+        {
+            using HttpResponseMessage response = await client.GetAsync(
+                $"api/reservations?email={Uri.EscapeDataString(searchedEmail)}");
+
+            if (response.IsSuccessStatusCode)
+            {
+                reservations = await response.Content
+                                   .ReadFromJsonAsync<List<StudentReservationDto>>()
+                               ?? new List<StudentReservationDto>();
+            }
+        }
+        catch (Exception e)
+        {
+            Console.WriteLine(e);
+        }
+    }
+
+    private void StartOver()
+    {
+        form = new CancelReservationForm();
+        reservations = null;
+        selected = null;
+        searchedEmail = string.Empty;
+        cancelledSeat = null;
+        confirmationMessage = null;
+        errorMessage = null;
+        isConfirmed = false;
+    }
+    
+    private void GoHome() => Navigation.NavigateTo("/");
+
+    private static async Task<string?> ReadApiErrorAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            ApiError? error = await response.Content.ReadFromJsonAsync<ApiError>();
+            return string.IsNullOrWhiteSpace(error?.Error) ? null : error.Error;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+    
+    private sealed class ApiError
+    {
+        public string? Error { get; set; }
+    }
+
+}
