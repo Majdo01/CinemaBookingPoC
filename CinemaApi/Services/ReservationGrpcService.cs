@@ -39,6 +39,30 @@ public class ReservationGrpcService : IReservationService
                 cancellationToken: cancellationToken)
             .ResponseAsync;
     }
+    
+    public async Task<GetReservationsByEmailResponse> GetReservationsByEmailAsync(
+        GetReservationsByEmailRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return await client
+            .GetReservationsByEmailAsync(
+                request,
+                deadline: CallDeadline,
+                cancellationToken: cancellationToken)
+            .ResponseAsync;
+    }
+
+    public async Task<CancelReservationResponse> CancelReservationAsync(
+        CancelReservationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return await client
+            .CancelReservationAsync(
+                request,
+                deadline: CallDeadline,
+                cancellationToken: cancellationToken)
+            .ResponseAsync;
+    }
 
     private static DateTime CallDeadline => DateTime.UtcNow.Add(CallTimeout);
 }

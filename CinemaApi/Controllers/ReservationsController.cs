@@ -12,6 +12,8 @@ namespace CinemaApi.Controllers;
 /// Reservations of one screening:
 ///   GET  api/screenings/{screeningId}/reservations
 ///   POST api/screenings/{screeningId}/reservations
+///   GET  api/reservations/{email}
+///   DELETE api/reservations/{reservationId}?email={email}
 /// The same routes the Blazor client calls.
 /// </summary>
 [ApiController]
@@ -65,6 +67,47 @@ public class ReservationsController : ControllerBase
         catch (RpcException exception)
         {
             return GrpcErrorHandler.GrpcFailure(exception, logger, "getting reserved seats");
+        }
+    }
+    
+    [HttpGet("~/api/reservations/{email}")]
+    public async Task<IActionResult> GetReservationsByEmail(
+        string email,
+        CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return BadRequest("Email is required.");
+        }
+
+        try
+        {
+            var response = await reservationService.GetReservationsByEmailAsync(
+                new GetReservationsByEmailRequest
+                {
+                    StudentEmail = email.Trim().ToLowerInvariant()
+                },
+                cancellationToken);
+
+            var reservations = response.Reservations.Select(details => new
+            {
+                details.Reservation.Id,
+                details.Reservation.ScreeningId,
+                details.Reservation.SeatNumber,
+                details.Reservation.FirstName,
+                details.Reservation.LastName,
+                details.Reservation.StudentEmail,
+                details.Screening.MovieTitle,
+                details.Screening.StartTime,
+                details.Screening.Room
+            });
+
+            return Ok(reservations);
+        }
+        catch (RpcException exception)
+        {
+            return GrpcErrorHandler.GrpcFailure(
+                exception, logger, "getting reservations by email");
         }
     }
 
@@ -123,6 +166,56 @@ public class ReservationsController : ControllerBase
         catch (RpcException exception)
         {
             return GrpcErrorHandler.GrpcFailure(exception, logger, "creating a reservation");
+        }
+    }
+    
+    [HttpDelete("~/api/reservations/{reservationId:long}")]
+    public async Task<IActionResult> CancelReservation(
+        long reservationId,
+        [FromQuery] string email,
+        CancellationToken cancellationToken)
+    {
+        if (reservationId <= 0)
+        {
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                "Reservation ID must be greater than zero.");
+        }
+
+        if (string.IsNullOrWhiteSpace(email))
+        {
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                "Email is required.");
+        }
+
+        try
+        {
+            var response = await reservationService.CancelReservationAsync(
+                new CancelReservationRequest
+                {
+                    ReservationId = reservationId,
+                    StudentEmail = email.Trim().ToLowerInvariant()
+                },
+                cancellationToken);
+
+            if (!response.Success)
+            {
+                return GrpcErrorHandler.Error(
+                    StatusCodes.Status400BadRequest,
+                    response.Message);
+            }
+
+            return Ok(new
+            {
+                response.Success,
+                response.Message
+            });
+        }
+        catch (RpcException exception)
+        {
+            return GrpcErrorHandler.GrpcFailure(
+                exception, logger, "cancelling reservation");
         }
     }
 }

@@ -11,4 +11,12 @@ public interface IReservationService
     Task<ReservedSeatsResponse> GetReservedSeatsAsync(
         ReservedSeatsRequest request,
         CancellationToken cancellationToken);
+    
+    Task<GetReservationsByEmailResponse> GetReservationsByEmailAsync(
+        GetReservationsByEmailRequest request,
+        CancellationToken cancellationToken);
+
+    Task<CancelReservationResponse> CancelReservationAsync(
+        CancelReservationRequest request,
+        CancellationToken cancellationToken);
 }
