@@ -20,6 +20,9 @@ public static class GrpcErrorHandler
             GrpcStatusCode.InvalidArgument => StatusCodes.Status400BadRequest,
             GrpcStatusCode.NotFound => StatusCodes.Status404NotFound,
             GrpcStatusCode.AlreadyExists => StatusCodes.Status409Conflict,
+            // The record exists, but its current state forbids the operation.
+            // For a reservation that means the screening has already started.
+            GrpcStatusCode.FailedPrecondition => StatusCodes.Status409Conflict,
             GrpcStatusCode.Unimplemented => StatusCodes.Status501NotImplemented,
             GrpcStatusCode.Unavailable => StatusCodes.Status503ServiceUnavailable,
             _ => StatusCodes.Status502BadGateway
@@ -42,6 +45,11 @@ public static class GrpcErrorHandler
             GrpcStatusCode.AlreadyExists =>
                 string.IsNullOrWhiteSpace(exception.Status.Detail)
                     ? "The record already exists."
+                    : exception.Status.Detail,
+
+            GrpcStatusCode.FailedPrecondition =>
+                string.IsNullOrWhiteSpace(exception.Status.Detail)
+                    ? "The operation is not allowed in the current state."
                     : exception.Status.Detail,
 
             GrpcStatusCode.Unimplemented =>

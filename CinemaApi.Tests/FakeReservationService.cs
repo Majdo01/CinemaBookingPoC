@@ -15,13 +15,27 @@ internal sealed class FakeReservationService : IReservationService
     public Func<ReservedSeatsRequest, CancellationToken, Task<ReservedSeatsResponse>>?
         GetHandler { get; set; }
 
+    public Func<GetReservationsByEmailRequest, CancellationToken, Task<GetReservationsByEmailResponse>>?
+        GetByEmailHandler { get; set; }
+
+    public Func<CancelReservationRequest, CancellationToken, Task<CancelReservationResponse>>?
+        CancelHandler { get; set; }
+
     public int CreateCalls { get; private set; }
 
     public int GetCalls { get; private set; }
 
+    public int GetByEmailCalls { get; private set; }
+
+    public int CancelCalls { get; private set; }
+
     public CreateReservationRequest? LastCreateRequest { get; private set; }
 
     public ReservedSeatsRequest? LastGetRequest { get; private set; }
+
+    public GetReservationsByEmailRequest? LastGetByEmailRequest { get; private set; }
+
+    public CancelReservationRequest? LastCancelRequest { get; private set; }
 
     public Task<CreateReservationResponse> CreateReservationAsync(
         CreateReservationRequest request,
@@ -51,5 +65,36 @@ internal sealed class FakeReservationService : IReservationService
         }
 
         return GetHandler(request, cancellationToken);
+    }
+
+    public Task<GetReservationsByEmailResponse> GetReservationsByEmailAsync(
+        GetReservationsByEmailRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        GetByEmailCalls++;
+        LastGetByEmailRequest = request;
+
+        if (GetByEmailHandler is null)
+        {
+            throw new InvalidOperationException(
+                "No get-by-email handler was configured.");
+        }
+
+        return GetByEmailHandler(request, cancellationToken);
+    }
+
+    public Task<CancelReservationResponse> CancelReservationAsync(
+        CancelReservationRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        CancelCalls++;
+        LastCancelRequest = request;
+
+        if (CancelHandler is null)
+        {
+            throw new InvalidOperationException("No cancel handler was configured.");
+        }
+
+        return CancelHandler(request, cancellationToken);
     }
 }

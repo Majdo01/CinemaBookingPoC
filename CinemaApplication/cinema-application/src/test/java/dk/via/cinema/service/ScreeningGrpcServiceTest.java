@@ -15,19 +15,21 @@ import dk.via.cinema.repository.ScreeningRepository;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
 import io.grpc.stub.StreamObserver;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.test.util.ReflectionTestUtils;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -52,8 +54,22 @@ class ScreeningGrpcServiceTest {
   @Mock
   private ReservationRepository reservationRepository;
 
-  @InjectMocks
   private ScreeningGrpcService screeningGrpcService;
+
+  @BeforeEach
+  void setUp() {
+    // The endpoint delegates to the two business services, so wiring the real
+    // ones keeps these tests covering the whole path from request to response.
+    // A fixed clock makes the start-time rule deterministic.
+    Clock clock = Clock.fixed(
+        LocalDateTime.of(2026, 1, 1, 10, 0).toInstant(ZoneOffset.UTC),
+        ZoneOffset.UTC);
+
+    screeningGrpcService = new ScreeningGrpcService(
+        new ScreeningService(screeningRepository),
+        new ReservationService(
+            screeningRepository, reservationRepository, clock));
+  }
 
   @Test
   void createScreeningPersistsScreeningAndReturnsGeneratedId() {
@@ -691,6 +707,35 @@ class ScreeningGrpcServiceTest {
         .contains("firstName"));
 
     verifyNoInteractions(screeningRepository, reservationRepository);
+  }
+
+  @Test
+  void createReservationForAScreeningThatAlreadyStartedReportsFailedPrecondition() {
+    // The fixed clock in setUp() reads 2026-01-01T10:00, so this screening
+    // started the evening before.
+    ScreeningEntity started = entity(10L, "Dune: Part Two",
+        LocalDateTime.of(2025, 12, 31, 20, 0), "Sal 2");
+
+    when(screeningRepository.findById(10L)).thenReturn(Optional.of(started));
+
+    CapturingObserver<CreateReservationResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.createReservation(
+        reservationRequest(10L, "A5"), observer);
+
+    StatusRuntimeException error = observer.status();
+    assertEquals(Status.Code.FAILED_PRECONDITION,
+        error.getStatus().getCode());
+    assertEquals(ReservationService.SCREENING_STARTED_MESSAGE,
+        error.getStatus().getDescription());
+
+    assertTrue(observer.values.isEmpty(),
+        "a rejected request must not produce a response");
+    assertFalse(observer.completed);
+
+    // Neither the duplicate checks nor the insert may be reached.
+    verifyNoInteractions(reservationRepository);
   }
 
   private static CreateReservationRequest reservationRequest(

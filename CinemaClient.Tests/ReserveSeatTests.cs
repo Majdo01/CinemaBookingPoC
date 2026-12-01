@@ -38,7 +38,8 @@ public class ReserveSeatTests : BunitContext
         IRenderedComponent<ReserveSeat> cut = RenderPage();
 
         Assert.Contains("Dune: Part Two", cut.Find("h2").TextContent);
-        Assert.Equal(64, cut.FindAll("button.seat").Count);
+        // 10 rows of 12 seats.
+        Assert.Equal(120, cut.FindAll("button.seat").Count);
         Assert.Single(cut.FindAll("button.seat-taken"));
         Assert.True(cut.FindAll(".seat")[0].HasAttribute("disabled"));
     }
@@ -128,9 +129,11 @@ public class ReserveSeatTests : BunitContext
         Assert.Equal("ada@via.dk", json.RootElement.GetProperty("studentEmail").GetString());
         Assert.Equal("A2", json.RootElement.GetProperty("seatNumber").GetString());
 
-        Assert.Contains(
-            "Seat A2 is reserved for Ada Lovelace",
-            cut.Find(".alert-success").TextContent);
+        // The confirmation panel lists the student and the seat in their own rows.
+        string confirmation = cut.Find(".alert-success").TextContent;
+        Assert.Contains("Reservation confirmed!", confirmation);
+        Assert.Contains("Ada Lovelace", confirmation);
+        Assert.Contains("Seat: A2", confirmation);
         Assert.Empty(cut.FindAll("button.seat-selected"));
     }
 
@@ -175,6 +178,24 @@ public class ReserveSeatTests : BunitContext
 
         Assert.Contains(
             "already has a reservation for this screening",
+            cut.Find(".alert-danger").TextContent);
+    }
+
+    [Fact]
+    public void ScreeningThatAlreadyStartedShowsTheReservationsClosedMessage()
+    {
+        handler.PostHandler = (_, _) => Task.FromResult(StubHttpHandler.Json(
+            HttpStatusCode.Conflict,
+            """{"error":"Reservations are closed because the screening has already started or passed."}"""));
+
+        IRenderedComponent<ReserveSeat> cut = RenderPage();
+
+        FillStudentDetails(cut);
+        cut.FindAll("button.seat")[1].Click();
+        cut.Find("form").Submit();
+
+        Assert.Contains(
+            "Reservations are closed because the screening has already started or passed.",
             cut.Find(".alert-danger").TextContent);
     }
 
@@ -243,7 +264,7 @@ public class ReserveSeatTests : BunitContext
         IRenderedComponent<ReserveSeat> cut = Render<ReserveSeat>(
             parameters => parameters.Add(component => component.ScreeningId, 5L));
 
-        cut.WaitForState(() => cut.FindAll("button.seat").Count == 64);
+        cut.WaitForState(() => cut.FindAll("button.seat").Count == 120);
         return cut;
     }
 

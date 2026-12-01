@@ -250,6 +250,31 @@ public class ReservationsControllerTests
     }
 
     [Fact]
+    public async Task CreateReservation_ScreeningAlreadyStarted_Returns409WithTheServerMessage()
+    {
+        // The Java service rejects a booking once the screening's start time is
+        // reached and reports FAILED_PRECONDITION.
+        var service = new FakeReservationService
+        {
+            CreateHandler = (_, _) => throw RpcError(
+                StatusCode.FailedPrecondition,
+                "Reservations are closed because the screening has already started or passed.")
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CreateReservation(
+            10,
+            ValidRequest(),
+            CancellationToken.None);
+
+        ObjectResult conflict = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(409, conflict.StatusCode);
+
+        string error = Serialize(conflict.Value).GetProperty("error").GetString()!;
+        Assert.Contains("already started or passed", error);
+    }
+
+    [Fact]
     public async Task CreateReservation_GrpcUnavailable_Returns503()
     {
         var service = new FakeReservationService
