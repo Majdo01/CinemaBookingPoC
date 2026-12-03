@@ -13,11 +13,32 @@
 {
     <div class="alert alert-success" role="status">
         <h2 class="h5">Reservation cancelled</h2>
+        <p>@confirmationMessage</p>
         <p class="mb-0">
-            Seat <strong>@cancelledSeat</strong> is available again for other students. 
+            Seat <strong>@cancelledSeat</strong> is available again for other students.
         </p>
     </div>
-    
+
+    @if (reservations is { Count: > 0 })
+    {
+        <h2 class="h5">Your remaining reservations</h2>
+
+        <ul class="list-unstyled">
+            @foreach (StudentReservationDto reservation in reservations)
+            {
+                <li @key="reservation.Id">
+                    <strong>@reservation.MovieTitle</strong> —
+                    @reservation.DisplayDate at @reservation.DisplayTime,
+                    @reservation.Room, seat @reservation.SeatNumber
+                </li>
+            }
+        </ul>
+    }
+    else if (reservations is not null)
+    {
+        <p class="text-muted">You have no remaining reservations for @searchedEmail.</p>
+    }
+
     <div class="d-flex gap-2">
         <button class="btn btn-primary" @onclick="StartOver">Cancel another reservation</button>
         <button class="btn btn-outline-secondary" @onclick="GoHome">Back to screenings</button>
@@ -174,7 +195,7 @@ else
         try
         {
             using HttpResponseMessage response = await client.GetAsync(
-                $"api/reservations?email={Uri.EscapeDataString(searchedEmail)}");
+                $"api/reservations/{Uri.EscapeDataString(searchedEmail)}");
 
             if (response.StatusCode == HttpStatusCode.BadRequest)
             {
@@ -211,6 +232,11 @@ else
     {
         selected = reservation;
         errorMessage = null;
+
+        // A new selection hides the confirmation of an earlier cancellation.
+        isConfirmed = false;
+        confirmationMessage = null;
+        cancelledSeat = null;
     }
 
     private void BackToList()
@@ -241,14 +267,17 @@ else
             if (response.IsSuccessStatusCode)
             {
                 cancelledSeat = reservation.SeatNumber;
-                confirmationMessage=
+                confirmationMessage =
                     $"Reservation #{reservation.Id} for \"{reservation.MovieTitle}\", " +
                     $"{reservation.DisplayDate} at {reservation.DisplayTime} " +
-                    $"in {reservation.Room} was cancelled.";
-                
+                    $"in {reservation.Room} (seat {reservation.SeatNumber}) was cancelled.";
+
                 selected = null;
-                reservations = null;
                 isConfirmed = true;
+
+                // Reload the student's reservations, so the cancelled one is no
+                // longer listed and the remaining ones are up to date.
+                await RefreshListAsync(client);
                 return;
             }
             
@@ -286,7 +315,7 @@ else
         try
         {
             using HttpResponseMessage response = await client.GetAsync(
-                $"api/reservations?email={Uri.EscapeDataString(searchedEmail)}");
+                $"api/reservations/{Uri.EscapeDataString(searchedEmail)}");
 
             if (response.IsSuccessStatusCode)
             {
