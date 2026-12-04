@@ -1,0 +1,365 @@
+﻿@page "/admin/movie-proposals/create"
+@namespace CinemaClient.Components.Pages.Admin
+@rendermode InteractiveServer
+@using System.Net
+@using CinemaClient.Models
+@inject IHttpClientFactory HttpClientFactory
+@inject NavigationManager Navigation
+
+<PageTitle>Create movie proposals</PageTitle>
+<h1>Create movie proposals</h1>
+
+@if (published is not null)
+{
+    <div class="alert alert-success" role="status">
+        <h2 class="h5">The movie proposals have been published</h2>
+        <p class="mb-0">
+            The voting session for the screening on <strong>@published.DisplayDate</strong>
+            at <strong>@published.DisplayTime</strong> in <strong>@published.Room</strong>
+            is now open, so students can vote for one of the movies below.
+        </p>
+    </div>
+
+    <table class="table table-sm align-middle">
+        <thead>
+        <tr>
+            <th scope="col">Proposal</th>
+            <th scope="col">Movie</th>
+            <th scope="col">Description</th>
+        </tr>
+        </thead>
+        <tbody>
+        @for (int index = 0; index < published.Proposals.Count; index++)
+        {
+            MovieProposalDto proposal = published.Proposals[index];
+
+            <tr @key="proposal.Id">
+                <td>@(index + 1)</td>
+                <td><strong>@proposal.MovieTitle</strong></td>
+                <td>@proposal.Description</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+
+    <div class="d-flex gap-2">
+        <button class="btn btn-primary" @onclick="StartOver">Create another voting session</button>
+        <button class="btn btn-outline-secondary" @onclick="GoHome">Back to screenings</button>
+    </div>
+}
+else
+{
+    <p>
+        Choose the screening date and time for the voting session and describe the three movies
+        the students can vote for.
+    </p>
+
+    @if (isLoadingScreenings)
+    {
+        <p>Loading the available screening date and time slots...</p>
+    }
+    else if (!string.IsNullOrEmpty(screeningsError))
+    {
+        <div class="alert alert-danger" role="alert">@screeningsError</div>
+        <button class="btn btn-secondary btn-sm" @onclick="LoadScreeningsAsync">Try again</button>
+    }
+    else if (screenings.Count == 0)
+    {
+        <div class="alert alert-warning" role="alert">
+            There are no screening date and time slots available yet. Please create a screening first.
+        </div>
+        <button class="btn btn-outline-secondary" @onclick="GoHome">Back to screenings</button>
+    }
+    else
+    {
+        <EditForm Model="form"
+                  FormName="createProposals"
+                  OnValidSubmit="PublishAsync"
+                  OnInvalidSubmit="ShowValidation">
+            <DataAnnotationsValidator />
+
+            <ValidationSummary class="alert alert-danger" />
+
+            <div class="mb-3">
+                <label class="form-label" for="screening">Screening date and time</label>
+                <InputSelect id="screening"
+                             class="form-select"
+                             disabled="@isPublishing"
+                             @bind-Value="form.ScreeningId">
+                    <option value="">-- select a screening --</option>
+                    @foreach (ScreeningDto screening in screenings)
+                    {
+                        <option value="@screening.Id">
+                            @screening.DisplayDate at @screening.DisplayTime - @screening.Room
+                        </option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => form.ScreeningId" />
+            </div>
+
+            @for (int index = 0; index < form.Proposals.Count; index++)
+            {
+                int i = index;
+                MovieProposalInput proposal = form.Proposals[i];
+
+                string titleId = $"title-{i}";
+                string descriptionId = $"description-{i}";
+                string titleClass = "form-control" + (IsMissing(proposal.MovieTitle) ? " is-invalid" : string.Empty);
+                string descriptionClass = "form-control" + (IsMissing(proposal.Description) ? " is-invalid" : string.Empty);
+
+                <fieldset class="border rounded p-3 mb-3" @key="proposal">
+                    <legend class="float-none w-auto px-2 h6">Proposal @(i + 1)</legend>
+
+                    <div class="mb-3">
+                        <label class="form-label" for="@titleId">Movie title</label>
+                        <InputText id="@titleId"
+                                   class="@titleClass"
+                                   autocomplete="off"
+                                   disabled="@isPublishing"
+                                   @bind-Value="proposal.MovieTitle" />
+                    </div>
+
+                    <div class="mb-0">
+                        <label class="form-label" for="@descriptionId">Description</label>
+                        <InputTextArea id="@descriptionId"
+                                       class="@descriptionClass"
+                                       rows="2"
+                                       disabled="@isPublishing"
+                                       @bind-Value="proposal.Description" />
+                    </div>
+                </fieldset>
+            }
+
+            <div class="mb-3">
+                <button type="button"
+                        class="btn btn-outline-primary btn-sm"
+                        disabled="@isPublishing"
+                        @onclick="AddProposal">
+                    Add another proposal
+                </button>
+                <div class="form-text">
+                    A voting session can contain a maximum of three movie proposals.
+                </div>
+            </div>
+
+            @* ALT0: Cancel next to the submit button ends the use case without saving. *@
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary" disabled="@isPublishing">
+                    @(isPublishing ? "Publishing..." : "Publish")
+                </button>
+
+                <button type="button" class="btn btn-outline-secondary"
+                        disabled="@isPublishing" @onclick="Cancel">
+                    Cancel
+                </button>
+            </div>
+        </EditForm>
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger mt-3" role="alert">@errorMessage</div>
+        }
+    }
+}
+
+@code {
+    private CreateProposalsForm form = new();
+    private List<ScreeningDto> screenings = new();
+
+    private VotingSessionDto? published;
+
+    private bool isLoadingScreenings = true;
+    private bool isPublishing;
+    private bool showValidation;
+
+    private string? screeningsError;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadScreeningsAsync();
+    }
+
+    private async Task LoadScreeningsAsync()
+    {
+        isLoadingScreenings = true;
+        screeningsError = null;
+
+        try
+        {
+            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+
+            List<ScreeningDto> loaded = await client.GetFromJsonAsync<List<ScreeningDto>>("api/screenings")
+                                        ?? new List<ScreeningDto>();
+
+            screenings = loaded.OrderBy(s => s.StartTimeValue).ToList();
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            screenings = new List<ScreeningDto>();
+            screeningsError = "The available screening date and time slots could not be loaded.";
+        }
+        finally
+        {
+            isLoadingScreenings = false;
+        }
+    }
+
+    private void AddProposal()
+    {
+        // ALT2: more than three proposals are never accepted.
+        if (form.Proposals.Count >= CreateProposalsForm.MaxProposals)
+        {
+            errorMessage =
+                "A voting session can contain a maximum of three movie proposals. " +
+                "Please remove a proposal before adding another one.";
+            return;
+        }
+
+        errorMessage = null;
+        form.Proposals.Add(new MovieProposalInput());
+    }
+
+    private async Task PublishAsync()
+    {
+        published = null;
+        errorMessage = null;
+        showValidation = false;
+
+        if (form.ScreeningId is not { } screeningId
+            || screenings.All(s => s.Id != screeningId))
+        {
+            errorMessage = "Please choose the screening date and time for the voting session.";
+            return;
+        }
+
+        isPublishing = true;
+        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+
+        try
+        {
+            var payload = new
+            {
+                screeningId,
+                proposals = form.Proposals.Select(proposal => new
+                {
+                    movieTitle = (proposal.MovieTitle ?? string.Empty).Trim(),
+                    description = (proposal.Description ?? string.Empty).Trim()
+                })
+            };
+
+            using HttpResponseMessage response =
+                await client.PostAsJsonAsync("api/voting-sessions", payload);
+
+            if (response.IsSuccessStatusCode)
+            {
+                published = await response.Content.ReadFromJsonAsync<VotingSessionDto>()
+                            ?? BuildConfirmation(screeningId);
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                errorMessage = await ReadApiErrorAsync(response)
+                               ?? "A voting session already exists for the selected screening date and time. " +
+                                  "Please choose another screening time slot.";
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.BadRequest)
+            {
+                errorMessage = await ReadApiErrorAsync(response)
+                               ?? "Please fill in the movie title and the description of every proposal.";
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                errorMessage =
+                    "The voting session could not be saved because the data server is unavailable. " +
+                    "Your entries were kept - please press Publish to try again.";
+                return;
+            }
+
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                errorMessage = "You are not logged in as an administrator. Please sign in and try again.";
+                return;
+            }
+
+            errorMessage = await ReadApiErrorAsync(response)
+                           ?? $"The movie proposals could not be published (HTTP {(int)response.StatusCode}).";
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            errorMessage =
+                "The voting session could not be saved because the data server is unavailable. " +
+                "Your entries were kept - please press Publish to try again.";
+        }
+        finally
+        {
+            isPublishing = false;
+        }
+    }
+
+    private VotingSessionDto BuildConfirmation(long screeningId)
+    {
+        ScreeningDto? screening = screenings.FirstOrDefault(s => s.Id == screeningId);
+
+        return new VotingSessionDto
+        {
+            ScreeningId = screeningId,
+            StartTime = screening?.StartTime ?? string.Empty,
+            Room = screening?.Room ?? string.Empty,
+            Status = "OPEN",
+            Proposals = form.Proposals
+                .Select((proposal, index) => new MovieProposalDto
+                {
+                    Id = index + 1,
+                    MovieTitle = (proposal.MovieTitle ?? string.Empty).Trim(),
+                    Description = (proposal.Description ?? string.Empty).Trim()
+                })
+                .ToList()
+        };
+    }
+
+    private bool IsMissing(string? value) => showValidation && string.IsNullOrWhiteSpace(value);
+
+    private void ShowValidation(EditContext context)
+    {
+        showValidation = true;
+        errorMessage = null;
+    }
+
+    private void StartOver()
+    {
+        form = new CreateProposalsForm();
+        published = null;
+        errorMessage = null;
+        showValidation = false;
+    }
+
+    private void Cancel() => Navigation.NavigateTo("/");
+
+    private void GoHome() => Navigation.NavigateTo("/");
+
+    private static async Task<string?> ReadApiErrorAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            ApiError? error = await response.Content.ReadFromJsonAsync<ApiError>();
+            return string.IsNullOrWhiteSpace(error?.Error) ? null : error.Error;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private sealed class ApiError
+    {
+        public string? Error { get; set; }
+    }
+}
