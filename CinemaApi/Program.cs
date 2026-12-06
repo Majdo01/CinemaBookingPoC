@@ -19,8 +19,12 @@ builder.Services.AddSingleton(_ => GrpcChannel.ForAddress(grpcServerUrl));
 builder.Services.AddSingleton(sp =>
     new ScreeningService.ScreeningServiceClient(
         sp.GetRequiredService<GrpcChannel>()));
+builder.Services.AddSingleton(sp =>
+    new MovieProposalService.MovieProposalServiceClient(
+        sp.GetRequiredService<GrpcChannel>()));
 builder.Services.AddScoped<IScreeningService, ScreeningGrpcService>();
 builder.Services.AddScoped<IReservationService, ReservationGrpcService>();
+builder.Services.AddScoped<IMovieProposalService, MovieProposalGrpcService>();
 
 var app = builder.Build();
 
