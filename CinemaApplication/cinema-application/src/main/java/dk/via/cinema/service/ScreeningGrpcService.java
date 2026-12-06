@@ -14,6 +14,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.stereotype.Service;
 
+
 /**
  * The gRPC endpoint of the cinema service.
  *
@@ -37,11 +38,13 @@ public class ScreeningGrpcService
   private final ScreeningService screeningService;
   private final ReservationService reservationService;
 
+
   public ScreeningGrpcService(
       ScreeningService screeningService,
       ReservationService reservationService) {
     this.screeningService = screeningService;
     this.reservationService = reservationService;
+
   }
 
   @Override
@@ -238,7 +241,6 @@ public class ScreeningGrpcService
       fail(responseObserver, internal("The reservation could not be cancelled"));
     }
   }
-
   /** Entity to protobuf mapping, the endpoint's own responsibility. */
   private static Screening toProto(ScreeningEntity entity) {
     return Screening.newBuilder()

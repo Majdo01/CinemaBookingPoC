@@ -91,6 +91,23 @@ message GetReservationsByEmailResponse {
   repeated ReservationDetails reservations = 1;
 }
 
+message MovieProposal{
+  string movie_title = 1;
+  string description = 2;
+}
+
+message CreateMovieProposalRequest{
+  int64 screening_id = 1;
+  repeated MovieProposal proposals = 2;
+}
+
+message CreateMovieProposalResponse{
+  bool success = 1;
+  string message = 2;
+  int64 voting_session_id =3;
+  string status =4;
+}
+
 
 
 service ScreeningService {
@@ -100,4 +117,8 @@ service ScreeningService {
   rpc GetReservedSeats(ReservedSeatsRequest) returns (ReservedSeatsResponse);
   rpc GetReservationsByEmail(GetReservationsByEmailRequest) returns (GetReservationsByEmailResponse);
   rpc CancelReservation(CancelReservationRequest) returns (CancelReservationResponse);
+}
+
+service MovieProposalService{
+  rpc CreateMovieProposals(CreateMovieProposalRequest) returns (CreateMovieProposalResponse);
 }

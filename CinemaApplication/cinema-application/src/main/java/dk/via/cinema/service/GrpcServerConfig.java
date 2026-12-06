@@ -24,12 +24,13 @@ public class GrpcServerConfig {
 
   @Bean(destroyMethod = "shutdown")
   public Server grpcServer(
-      ScreeningGrpcService screeningGrpcService
+      ScreeningGrpcService screeningGrpcService, MovieProposalGrpcService movieProposalGrpcService
   ) throws IOException {
 
     Server server = ServerBuilder
         .forPort(port)
         .addService(screeningGrpcService)
+            .addService(movieProposalGrpcService)
         .build();
 
     server.start();
