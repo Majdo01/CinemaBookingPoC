@@ -22,6 +22,7 @@ public class GrpcServerConfig {
     this.port = port;
   }
 
+
   @Bean(destroyMethod = "shutdown")
   public Server grpcServer(
       ScreeningGrpcService screeningGrpcService, MovieProposalGrpcService movieProposalGrpcService
