@@ -108,7 +108,39 @@ message CreateMovieProposalResponse{
   string status =4;
 }
 
+message VotingResult {
+  int64 proposal_id = 1;
+  int64 voting_session_id = 2;
+  string movie_title = 3;
+  string description = 4;
+  int64 vote_count = 5;
+}
 
+message GetOpenMovieProposalsRequest {
+}
+
+message GetOpenMovieProposalsResponse {
+  repeated VotingResult proposals = 1;
+}
+
+message SubmitVoteRequest {
+  int64 movie_proposal_id = 1;
+  string student_email = 2;
+}
+
+message SubmitVoteResponse {
+  bool success = 1;
+  string message = 2;
+  repeated VotingResult results = 3;
+}
+
+message GetVotingResultsRequest {
+  int64 voting_session_id = 1;
+}
+
+message GetVotingResultsResponse {
+  repeated VotingResult results = 1;
+}
 
 service ScreeningService {
   rpc ListScreenings(EmptyRequest) returns (ScreeningList);
@@ -121,4 +153,13 @@ service ScreeningService {
 
 service MovieProposalService{
   rpc CreateMovieProposals(CreateMovieProposalRequest) returns (CreateMovieProposalResponse);
+}
+
+service MovieVoteService {
+
+  rpc GetOpenMovieProposals(GetOpenMovieProposalsRequest)returns (GetOpenMovieProposalsResponse);
+
+  rpc SubmitVote(SubmitVoteRequest)returns (SubmitVoteResponse);
+
+  rpc GetVotingResults(GetVotingResultsRequest)returns (GetVotingResultsResponse);
 }
