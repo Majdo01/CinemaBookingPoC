@@ -13,14 +13,146 @@ namespace CinemaApi.Controllers;
 public class VotingSessionsController : ControllerBase
 {
     private readonly IMovieProposalService movieProposalService;
+    private readonly IMovieVoteService movieVoteService;
+    private readonly IVotingResultsService votingResultsService;
     private readonly ILogger<VotingSessionsController> logger;
 
     public VotingSessionsController(
         IMovieProposalService movieProposalService,
+        IMovieVoteService movieVoteService,
+        IVotingResultsService votingResultsService,
         ILogger<VotingSessionsController> logger)
     {
         this.movieProposalService = movieProposalService;
+        this.movieVoteService = movieVoteService;
+        this.votingResultsService = votingResultsService;
         this.logger = logger;
+    }
+
+    /// <summary>
+    /// Returns every voting session with its screening slot, its status and its
+    /// proposals with their vote counts. The proposal id is answered as "id"
+    /// because that is the property the Blazor voting and results pages read.
+    /// An empty collection is a valid answer when nothing has been published.
+    /// </summary>
+    [HttpGet]
+    public async Task<IActionResult> GetVotingSessions(
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            var response = await votingResultsService
+                .GetAllVotingResultsAsync(cancellationToken);
+
+            return Ok(response.Sessions.Select(session => new
+            {
+                id = session.VotingSessionId,
+                screeningId = session.ScreeningId,
+                startTime = session.StartTime,
+                room = session.Room,
+                status = session.Status,
+                proposals = session.Proposals.Select(proposal => new
+                {
+                    id = proposal.ProposalId,
+                    movieId = proposal.MovieId,
+                    movieTitle = proposal.MovieTitle,
+                    description = proposal.Description,
+                    voteCount = proposal.VoteCount
+                })
+            }));
+        }
+        catch (RpcException exception)
+        {
+            return GrpcErrorHandler.GrpcFailure(
+                exception, logger, "getting the voting sessions");
+        }
+    }
+
+    /// <summary>
+    /// Records one student's vote in the voting session named by the URL. The
+    /// URL is authoritative: a proposal that belongs to another voting session
+    /// is rejected, so a student cannot vote in a slot they did not open.
+    /// </summary>
+    [HttpPost("{votingSessionId:long}/votes")]
+    public async Task<IActionResult> SubmitVote(
+        long votingSessionId,
+        [FromBody] SubmitVoteRequestDto? request,
+        CancellationToken cancellationToken)
+    {
+        if (votingSessionId <= 0)
+        {
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                "Voting session ID must be greater than 0.");
+        }
+
+        if (request is null)
+        {
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                "The request body is required.");
+        }
+
+        IReadOnlyList<string> validationErrors =
+            SubmitVoteRequestValidator.Validate(request);
+
+        if (validationErrors.Count > 0)
+        {
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                string.Join(" ", validationErrors));
+        }
+
+        try
+        {
+            // The session in the URL must own the proposal. Reading the stored
+            // proposals also proves that the session exists, so an unknown
+            // session is answered with 404 by the gRPC NotFound mapping.
+            var sessionResults = await movieVoteService.GetVotingResultsAsync(
+                new GetVotingResultsRequest
+                {
+                    VotingSessionId = votingSessionId
+                },
+                cancellationToken);
+
+            if (!sessionResults.Results
+                    .Any(proposal => proposal.ProposalId == request.MovieProposalId))
+            {
+                return GrpcErrorHandler.Error(
+                    StatusCodes.Status400BadRequest,
+                    "The selected movie proposal does not belong to this voting session.");
+            }
+
+            var response = await movieVoteService.SubmitVoteAsync(
+                new SubmitVoteRequest
+                {
+                    MovieProposalId = request.MovieProposalId,
+                    StudentEmail = request.StudentEmail
+                },
+                cancellationToken);
+
+            if (!response.Success)
+            {
+                return GrpcErrorHandler.Error(
+                    StatusCodes.Status400BadRequest,
+                    string.IsNullOrWhiteSpace(response.Message)
+                        ? "The vote could not be recorded."
+                        : response.Message);
+            }
+
+            return Ok(new
+            {
+                response.Message,
+                results = response.Results.Select(ToDto)
+            });
+        }
+        catch (RpcException exception)
+        {
+            return GrpcErrorHandler.GrpcFailure(
+                exception,
+                logger,
+                $"submitting a vote for voting session {votingSessionId}");
+        }
     }
 
     /// <summary>
@@ -107,4 +239,13 @@ public class VotingSessionsController : ControllerBase
                 exception, logger, "creating movie proposals");
         }
     }
+
+    private static VotingResultDto ToDto(VotingResult proposal) =>
+        new(
+            proposal.ProposalId,
+            proposal.VotingSessionId,
+            proposal.MovieId,
+            proposal.MovieTitle,
+            proposal.Description,
+            proposal.VoteCount);
 }

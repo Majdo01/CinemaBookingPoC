@@ -1,6 +1,7 @@
-﻿@page "/voting"
+@page "/voting"
 @namespace CinemaClient.Components.Pages.Student
 @rendermode InteractiveServer
+@using System.ComponentModel.DataAnnotations
 @using System.Net
 @inject IHttpClientFactory HttpClientFactory
 @inject NavigationManager Navigation
@@ -8,29 +9,7 @@
 <PageTitle>Vote for movie proposals</PageTitle>
 <h1>Vote for movie proposals</h1>
 
-@if (confirmedSession is not null)
-{
-    <div class="alert alert-success" role="status">
-        <h2 class="h5">Your vote was recorded</h2>
-        <p class="mb-0">
-            You voted for <strong>@confirmedTitle</strong> for the screening on
-            <strong>@confirmedSession.DisplayDate</strong> at
-            <strong>@confirmedSession.DisplayTime</strong> in
-            <strong>@confirmedSession.Room</strong>.
-        </p>
-    </div>
-
-    <h2 class="h4 mt-4">Voting results</h2>
-    <p class="text-muted">The number of votes each movie proposal has received so far.</p>
-
-    <VotingStatistics Proposals="confirmedSession.Proposals" />
-
-    <div class="d-flex gap-2 mt-3">
-        <a class="btn btn-outline-primary" href="movie-proposals">See all movie proposals</a>
-        <button type="button" class="btn btn-outline-secondary" @onclick="GoHome">Back to screenings</button>
-    </div>
-}
-else if (isLoading)
+@if (isLoading)
 {
     <p>Loading the movie proposals...</p>
 }
@@ -39,41 +18,104 @@ else if (!string.IsNullOrEmpty(loadError))
     <div class="alert alert-danger" role="alert">@loadError</div>
     <button class="btn btn-secondary" @onclick="LoadAsync">Try again</button>
 }
+else if (sessionStates.Count == 0)
+{
+    <div class="alert alert-warning" role="alert">Movie proposals are no longer available.</div>
+    <button class="btn btn-outline-secondary" @onclick="GoHome">Back to screenings</button>
+}
 else
 {
-    @if (!string.IsNullOrEmpty(errorMessage))
-    {
-        <div class="alert alert-danger" role="alert">@errorMessage</div>
-    }
+    <p>
+        Select one movie for every screening slot you want to vote in and enter your
+        student email address. Each screening slot has its own vote.
+    </p>
 
-    @if (openSessions.Count == 0)
-    {
-        <div class="alert alert-warning" role="alert">Movie proposals are no longer available.</div>
-        <button class="btn btn-outline-secondary" @onclick="GoHome">Back to screenings</button>
-    }
-    else
-    {
-        <p>Select the movie you want to vote for and enter your student email address.</p>
+    <div class="alert alert-info" role="note">
+        You can vote once per screening slot. A submitted vote is final and cannot be
+        changed, replaced or removed.
+    </div>
 
-        <EditForm Model="form" FormName="vote" OnValidSubmit="SubmitVoteAsync">
-            <DataAnnotationsValidator />
-            <ValidationSummary class="alert alert-danger" />
+    <div class="col-md-6 mb-4">
+        <label class="form-label" for="studentEmail">Student email</label>
+        <input id="studentEmail"
+               type="email"
+               class="form-control"
+               autocomplete="email"
+               disabled="@IsAnySubmitting"
+               @bind="studentEmail"
+               @bind:event="oninput" />
+        @if (!string.IsNullOrEmpty(emailError))
+        {
+            <div class="text-danger">@emailError</div>
+        }
+        <div class="form-text">
+            Your email address makes sure every student votes only once per screening slot.
+        </div>
+    </div>
 
-            @foreach (VotingSessionDto session in openSessions)
-            {
-                <section class="mb-4" @key="session.Id">
+    @foreach (SessionState state in sessionStates)
+    {
+        VotingSessionDto session = state.Session;
+        bool hasVoted = HasVoted(session.Id);
+
+        <section class="card mb-4" id="session-@session.Id" @key="session.Id">
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
                     <h2 class="h5 mb-0">@session.DisplayDate at @session.DisplayTime</h2>
-                    <p class="text-muted">@session.Room</p>
+                    <span class="text-muted">@session.Room</span>
+                </div>
 
-                    <InputRadioGroup @bind-Value="form.MovieProposalId">
+                @if (hasVoted)
+                {
+                    <span class="badge text-bg-success">Vote recorded</span>
+                }
+            </div>
+
+            <div class="card-body">
+                @if (state.Confirmed)
+                {
+                    <div class="alert alert-success" role="status">
+                        <h3 class="h6">Your vote was recorded</h3>
+                        <p class="mb-0">
+                            You voted for <strong>@state.ConfirmedTitle</strong> for the screening on
+                            <strong>@session.DisplayDate</strong> at
+                            <strong>@session.DisplayTime</strong> in
+                            <strong>@session.Room</strong>. This vote cannot be changed.
+                        </p>
+                    </div>
+                }
+                else if (hasVoted)
+                {
+                    <p class="text-muted mb-0">
+                        You have already voted in this screening slot. Your vote is final and
+                        cannot be changed or submitted again.
+                    </p>
+
+                    @if (!string.IsNullOrEmpty(state.Error))
+                    {
+                        <div class="alert alert-danger mt-3 mb-0" role="alert">@state.Error</div>
+                    }
+                }
+                else
+                {
+                    <EditForm Model="state.Form" OnValidSubmit="() => SubmitVoteAsync(state)">
+                        <DataAnnotationsValidator />
+                        <ValidationSummary class="alert alert-danger" />
+
                         @foreach (MovieProposalDto proposal in session.Proposals)
                         {
                             string radioId = $"proposal-{proposal.Id}";
+                            long movieProposalId = proposal.Id;
 
                             <div class="form-check mb-2" @key="proposal.Id">
-                                <InputRadio class="form-check-input"
-                                            id="@radioId"
-                                            Value="@((long?)proposal.Id)" />
+                                <input class="form-check-input"
+                                       type="radio"
+                                       id="@radioId"
+                                       name="@($"slot-{session.Id}")"
+                                       value="@movieProposalId"
+                                       checked="@(state.Form.MovieProposalId == movieProposalId)"
+                                       disabled="@state.IsSubmitting"
+                                       @onchange="() => state.Form.MovieProposalId = movieProposalId" />
 
                                 <label class="form-check-label" for="@radioId">
                                     <strong>@proposal.MovieTitle</strong>
@@ -81,52 +123,52 @@ else
                                 </label>
                             </div>
                         }
-                    </InputRadioGroup>
-                </section>
-            }
 
-            <div class="row">
-                <div class="col-md-6 mb-3">
-                    <label class="form-label" for="studentEmail">Student email</label>
-                    <InputText id="studentEmail"
-                               type="email"
-                               class="form-control"
-                               autocomplete="email"
-                               disabled="@isSubmitting"
-                               @bind-Value="form.StudentEmail" />
-                    <ValidationMessage For="() => form.StudentEmail" />
-                    <div class="form-text">
-                        Your email address makes sure every student votes only once per screening.
-                    </div>
-                </div>
+                        <button type="submit"
+                                id="vote-@session.Id"
+                                class="btn btn-primary"
+                                disabled="@(state.IsSubmitting || IsAnySubmitting)">
+                            @(state.IsSubmitting
+                                ? "Casting your vote..."
+                                : "Cast my vote for this screening")
+                        </button>
+
+                        @if (!string.IsNullOrEmpty(state.Error))
+                        {
+                            <div class="alert alert-danger mt-3 mb-0" role="alert">@state.Error</div>
+                        }
+                    </EditForm>
+                }
+
+                @if (state.Confirmed || hasVoted)
+                {
+                    <h3 class="h6 mt-4">Voting results for this screening</h3>
+                    <VotingStatistics Proposals="session.Proposals" />
+                }
             </div>
-
-            <div class="d-flex gap-2">
-                <button type="submit" class="btn btn-primary" disabled="@isSubmitting">
-                    @(isSubmitting ? "Casting your vote..." : "Cast my vote")
-                </button>
-
-                <button type="button" class="btn btn-outline-secondary"
-                        disabled="@isSubmitting" @onclick="Cancel">
-                    Cancel
-                </button>
-            </div>
-        </EditForm>
+        </section>
     }
+
+    <div class="d-flex gap-2">
+        <a class="btn btn-outline-primary" href="/movie-proposals">See all movie proposals</a>
+        <button type="button" class="btn btn-outline-secondary" @onclick="GoHome">Back to screenings</button>
+    </div>
 }
 
 @code {
-    private VoteForm form = new();
-    private List<VotingSessionDto> openSessions = new();
+    private static readonly EmailAddressAttribute EmailValidator = new();
 
-    private VotingSessionDto? confirmedSession;
-    private string? confirmedTitle;
+    private List<SessionState> sessionStates = new();
+    private readonly HashSet<long> votedSessions = new();
+
+    private string studentEmail = string.Empty;
 
     private bool isLoading = true;
-    private bool isSubmitting;
 
     private string? loadError;
-    private string? errorMessage;
+    private string? emailError;
+
+    private bool IsAnySubmitting => sessionStates.Any(state => state.IsSubmitting);
 
     protected override async Task OnInitializedAsync()
     {
@@ -142,12 +184,13 @@ else
 
         try
         {
-            openSessions = await ReadOpenSessionsAsync(client);
+            List<VotingSessionDto> sessions = await ReadOpenSessionsAsync(client);
+            MergeSessions(sessions);
         }
         catch (Exception exception)
         {
             Console.WriteLine(exception);
-            openSessions = new List<VotingSessionDto>();
+            sessionStates = new List<SessionState>();
             loadError = "The movie proposals could not be loaded. Please try again.";
         }
         finally
@@ -168,29 +211,81 @@ else
             .ToList();
     }
 
-    private async Task SubmitVoteAsync()
+    /// <summary>
+    /// Refreshes the session data (vote counts) without losing the state of the
+    /// forms, the confirmations or the sessions the student already voted in.
+    /// </summary>
+    private void MergeSessions(List<VotingSessionDto> sessions)
     {
-        errorMessage = null;
-
-        if (form.MovieProposalId is not { } proposalId)
+        if (sessionStates.Count == 0)
         {
-            errorMessage = "Select the movie you want to vote for.";
+            sessionStates = sessions
+                .Select(session => new SessionState(session))
+                .ToList();
             return;
         }
 
-        VotingSessionDto? session = openSessions.FirstOrDefault(
-            item => item.Proposals.Any(proposal => proposal.Id == proposalId));
+        Dictionary<long, SessionState> existing =
+            sessionStates.ToDictionary(state => state.Session.Id);
 
-        MovieProposalDto? proposal = session?.Proposals
+        var merged = new List<SessionState>(sessions.Count);
+
+        foreach (VotingSessionDto session in sessions)
+        {
+            if (existing.TryGetValue(session.Id, out SessionState? state))
+            {
+                state.Session = session;
+                merged.Add(state);
+            }
+            else
+            {
+                merged.Add(new SessionState(session));
+            }
+        }
+
+        sessionStates = merged;
+    }
+
+    private async Task SubmitVoteAsync(SessionState state)
+    {
+        if (state.IsSubmitting || HasVoted(state.Session.Id))
+        {
+            return;
+        }
+
+        emailError = null;
+        state.Error = null;
+
+        string email = studentEmail.Trim();
+
+        if (string.IsNullOrEmpty(email))
+        {
+            emailError = "Student email is required.";
+            return;
+        }
+
+        if (email.Length > 255 || !EmailValidator.IsValid(email))
+        {
+            emailError = "Enter a valid student email address.";
+            return;
+        }
+
+        if (state.Form.MovieProposalId is not { } proposalId)
+        {
+            state.Error = "Select the movie you want to vote for.";
+            return;
+        }
+
+        MovieProposalDto? proposal = state.Session.Proposals
             .FirstOrDefault(item => item.Id == proposalId);
 
-        if (session is null || proposal is null)
+        if (proposal is null)
         {
-            errorMessage = "The selected movie proposal is no longer available. Please try again.";
+            state.Error = "The selected movie proposal is no longer available. Please try again.";
             return;
         }
 
-        isSubmitting = true;
+        state.IsSubmitting = true;
         HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
 
         try
@@ -198,89 +293,80 @@ else
             var payload = new
             {
                 movieProposalId = proposalId,
-                studentEmail = form.StudentEmail.Trim()
+                studentEmail = email
             };
 
             using HttpResponseMessage response = await client.PostAsJsonAsync(
-                $"api/voting-sessions/{session.Id}/votes", payload);
+                $"api/voting-sessions/{state.Session.Id}/votes", payload);
 
             if (response.IsSuccessStatusCode)
             {
-                confirmedSession = session;
-                confirmedTitle = proposal.MovieTitle;
-                form = new VoteForm();
+                state.Confirmed = true;
+                state.ConfirmedTitle = proposal.MovieTitle;
 
-                await RefreshSessionsAsync(client);
-                return;
+                // The session is marked locally so the form disappears at once
+                // and cannot be submitted a second time.
+                votedSessions.Add(state.Session.Id);
+                state.Form = new VoteForm();
             }
-
-            
-            if (response.StatusCode == HttpStatusCode.Conflict)
+            else if (response.StatusCode == HttpStatusCode.Conflict)
             {
-                errorMessage = await ReadApiErrorAsync(response)
-                               ?? "You have already voted in this voting session. " +
-                                  "Your existing vote is unchanged.";
-
-                await RefreshSessionsAsync(client);
-                return;
+                // The backend already has a vote for this email in this
+                // session, so no second vote exists and the stored one is kept.
+                votedSessions.Add(state.Session.Id);
+                state.Error = await ReadApiErrorAsync(response)
+                              ?? "You have already voted in this screening slot. " +
+                                 "Your existing vote is unchanged.";
             }
-            
-            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+            else if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
             {
-                errorMessage = await ReadApiErrorAsync(response)
-                               ?? "The vote could not be recorded. " +
-                                  "Please check your email address and try again.";
-
-                await RefreshSessionsAsync(client);
-                return;
+                state.Error = await ReadApiErrorAsync(response)
+                              ?? "The vote could not be recorded. " +
+                                 "Please check your email address and try again.";
             }
-
-            
-            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            else if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
             {
-                errorMessage =
+                state.Error =
                     "The vote could not be recorded because the data server is unavailable. " +
-                    "Your entries were kept - please try again.";
-                return;
+                    "Please try again.";
+            }
+            else
+            {
+                state.Error = await ReadApiErrorAsync(response)
+                              ?? $"The vote could not be recorded (HTTP {(int)response.StatusCode}).";
             }
 
-            errorMessage = await ReadApiErrorAsync(response)
-                           ?? $"The vote could not be recorded (HTTP {(int)response.StatusCode}).";
+            await RefreshSessionsAsync(client);
         }
         catch (Exception exception)
         {
             Console.WriteLine(exception);
-            errorMessage =
+            state.Error =
                 "The vote could not be recorded because the data server is unavailable. " +
-                "Your entries were kept - please try again.";
+                "Please try again.";
         }
         finally
         {
-            isSubmitting = false;
+            state.IsSubmitting = false;
         }
     }
-    
+
     private async Task RefreshSessionsAsync(HttpClient client)
     {
         try
         {
             List<VotingSessionDto> sessions = await ReadOpenSessionsAsync(client);
-            openSessions = sessions;
-
-            if (confirmedSession is not null)
-            {
-                confirmedSession = openSessions
-                                       .FirstOrDefault(item => item.Id == confirmedSession.Id)
-                                   ?? confirmedSession;
-            }
+            MergeSessions(sessions);
         }
         catch (Exception exception)
         {
+            // The vote itself already succeeded or was rejected; a failed
+            // refresh only means the counts stay as they were.
             Console.WriteLine(exception);
         }
     }
 
-    private void Cancel() => Navigation.NavigateTo("/");
+    private bool HasVoted(long votingSessionId) => votedSessions.Contains(votingSessionId);
 
     private void GoHome() => Navigation.NavigateTo("/");
 
@@ -295,6 +381,26 @@ else
         {
             return null;
         }
+    }
+
+    private sealed class SessionState
+    {
+        public SessionState(VotingSessionDto session)
+        {
+            Session = session;
+        }
+
+        public VotingSessionDto Session { get; set; }
+
+        public VoteForm Form { get; set; } = new();
+
+        public bool IsSubmitting { get; set; }
+
+        public bool Confirmed { get; set; }
+
+        public string? ConfirmedTitle { get; set; }
+
+        public string? Error { get; set; }
     }
 
     private sealed class ApiError

@@ -15,7 +15,17 @@ public class VotingSessionsControllerTests
 
     private static VotingSessionsController CreateController(
         FakeMovieProposalService service) =>
-        new(service, NullLogger<VotingSessionsController>.Instance);
+        CreateController(service, new FakeMovieVoteService(), new FakeVotingResultsService());
+
+    private static VotingSessionsController CreateController(
+        FakeMovieProposalService service,
+        FakeMovieVoteService movieVoteService,
+        FakeVotingResultsService votingResultsService) =>
+        new(
+            service,
+            movieVoteService,
+            votingResultsService,
+            NullLogger<VotingSessionsController>.Instance);
 
     private static CreateVotingSessionRequestDto ValidRequest() =>
         new(5, new List<CreateMovieProposalDto?>

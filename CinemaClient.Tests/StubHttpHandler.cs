@@ -34,6 +34,8 @@ internal sealed class StubHttpHandler : HttpMessageHandler
 
     public string MoviesJson { get; set; } = "[]";
 
+    public string VotingSessionsJson { get; set; } = "[]";
+
     public Func<HttpRequestMessage, string?, Task<HttpResponseMessage>>? PostHandler
         { get; set; }
 
@@ -92,6 +94,11 @@ internal sealed class StubHttpHandler : HttpMessageHandler
         if (path.StartsWith("/api/movies", StringComparison.Ordinal))
         {
             return Json(HttpStatusCode.OK, MoviesJson);
+        }
+
+        if (path.StartsWith("/api/voting-sessions", StringComparison.Ordinal))
+        {
+            return Json(HttpStatusCode.OK, VotingSessionsJson);
         }
 
         if (path.EndsWith("/reservations", StringComparison.Ordinal))
