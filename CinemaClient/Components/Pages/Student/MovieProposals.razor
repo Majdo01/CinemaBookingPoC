@@ -1,0 +1,141 @@
+﻿@page "/movie-proposals"
+@namespace CinemaClient.Components.Pages.Student
+@rendermode InteractiveServer
+@using System.Net
+@inject IHttpClientFactory HttpClientFactory
+@inject NavigationManager Navigation
+
+<PageTitle>Movie proposals</PageTitle>
+<h1>Movie proposals</h1>
+<p>These are the movies the students can vote for. Every screening has its own voting session.</p>
+
+@if (isLoading)
+{
+    <p>Loading the movie proposals...</p>
+}
+else if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">@errorMessage</div>
+    <button class="btn btn-secondary" @onclick="LoadAsync">Try again</button>
+}
+else if (openSessions.Count == 0)
+{
+    <div class="alert alert-warning" role="alert">Movie proposals are no longer available.</div>
+    <button class="btn btn-outline-secondary" @onclick="GoHome">Back to screenings</button>
+}
+else
+{
+    @foreach (VotingSessionDto session in openSessions)
+    {
+        <section class="mb-5" @key="session.Id">
+            <div class="d-flex flex-wrap justify-content-between align-items-baseline gap-2">
+                <div>
+                    <h2 class="h5 mb-0">@session.DisplayDate at @session.DisplayTime</h2>
+                    <p class="text-muted mb-0">@session.Room</p>
+                </div>
+
+                <span class="badge text-bg-secondary">@VoteTotalLabel(session.VoteTotal)</span>
+            </div>
+
+            <div class="row g-3 mt-1">
+                @foreach (MovieProposalDto proposal in session.Proposals)
+                {
+                    string cardClass = IsMostPopular(session, proposal)
+                        ? "card h-100 border-success"
+                        : "card h-100";
+
+                    <div class="col-md-4" @key="proposal.Id">
+                        <article class="@cardClass">
+                            <div class="card-body">
+                                <h3 class="h6">@proposal.MovieTitle</h3>
+
+                                @if (IsMostPopular(session, proposal))
+                                {
+                                    <span class="badge text-bg-success mb-2">Most votes</span>
+                                }
+
+                                <p class="card-text">@proposal.Description</p>
+                                <p class="mb-0 fw-semibold">@VoteLabel(proposal.VoteCount)</p>
+                            </div>
+                        </article>
+                    </div>
+                }
+            </div>
+
+            <a class="btn btn-primary btn-sm mt-3" href="voting">Vote for one of these movies</a>
+        </section>
+    }
+}
+
+@code {
+    private List<VotingSessionDto> openSessions = new();
+
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            using HttpResponseMessage response = await client.GetAsync("api/voting-sessions");
+
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                errorMessage =
+                    "The movie proposals are currently unavailable because the data server is down. " +
+                    "Please try again.";
+                return;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                errorMessage = $"The movie proposals could not be loaded (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+
+            List<VotingSessionDto>? sessions =
+                await response.Content.ReadFromJsonAsync<List<VotingSessionDto>>();
+
+            openSessions = (sessions ?? new List<VotingSessionDto>())
+                .Where(session => session.IsOpen)
+                .OrderBy(session => session.StartTimeValue)
+                .ToList();
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            openSessions = new List<VotingSessionDto>();
+            errorMessage = "The movie proposals could not be loaded. Is the Cinema API running?";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+ 
+    private static bool IsMostPopular(VotingSessionDto session, MovieProposalDto proposal)
+    {
+        int highestVotes = session.Proposals.Count == 0
+            ? 0
+            : session.Proposals.Max(item => item.VoteCount);
+
+        return highestVotes > 0 && proposal.VoteCount == highestVotes;
+    }
+
+    private static string VoteLabel(int voteCount) => voteCount == 1 ? "1 vote" : $"{voteCount} votes";
+
+    private static string VoteTotalLabel(int voteTotal) =>
+        voteTotal == 1 ? "1 vote in total" : $"{voteTotal} votes in total";
+
+    private void GoHome() => Navigation.NavigateTo("/");
+}
