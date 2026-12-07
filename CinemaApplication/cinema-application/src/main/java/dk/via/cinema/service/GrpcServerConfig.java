@@ -22,21 +22,23 @@ public class GrpcServerConfig {
     this.port = port;
   }
 
-
   @Bean(destroyMethod = "shutdown")
   public Server grpcServer(
-      ScreeningGrpcService screeningGrpcService,
-      MovieProposalGrpcService movieProposalGrpcService,
-      MovieVoteGrpcService movieVoteGrpcService,
-      MovieCatalogueGrpcService movieCatalogueGrpcService) throws IOException {
+          ScreeningGrpcService screeningGrpcService,
+          MovieProposalGrpcService movieProposalGrpcService,
+          MovieVoteGrpcService movieVoteGrpcService,
+          MovieCatalogueGrpcService movieCatalogueGrpcService,
+          VotingResultsGrpcService votingResultsGrpcService
+  ) throws IOException {
 
     Server server = ServerBuilder
-        .forPort(port)
-        .addService(screeningGrpcService)
+            .forPort(port)
+            .addService(screeningGrpcService)
             .addService(movieProposalGrpcService)
             .addService(movieVoteGrpcService)
             .addService(movieCatalogueGrpcService)
-        .build();
+            .addService(votingResultsGrpcService)
+            .build();
 
     server.start();
 
@@ -44,4 +46,5 @@ public class GrpcServerConfig {
 
     return server;
   }
+
 }

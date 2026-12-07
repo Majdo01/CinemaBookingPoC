@@ -180,6 +180,22 @@ message GetVotingResultsResponse {
   repeated VotingResult results = 1;
 }
 
+message VotingSessionResult {
+  int64 voting_session_id = 1;
+  int64 screening_id = 2;
+  string start_time = 3;
+  string room = 4;
+  string status = 5;
+  repeated VotingResult proposals = 6;
+}
+
+message GetAllVotingResultsRequest {
+}
+
+message GetAllVotingResultsResponse {
+  repeated VotingSessionResult sessions = 1;
+}
+
 service ScreeningService {
   rpc ListScreenings(EmptyRequest) returns (ScreeningList);
   rpc CreateScreening(CreateScreeningRequest) returns (CreateScreeningResponse);
@@ -204,5 +220,10 @@ service MovieVoteService {
   rpc SubmitVote(SubmitVoteRequest)returns (SubmitVoteResponse);
 
   rpc GetVotingResults(GetVotingResultsRequest)returns (GetVotingResultsResponse);
+}
+
+service VotingResultsService {
+  rpc GetAllVotingResults(GetAllVotingResultsRequest)
+      returns (GetAllVotingResultsResponse);
 }
 

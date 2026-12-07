@@ -13,4 +13,7 @@ public interface MovieVotingSessionRepository extends JpaRepository<MovieVotingS
     // Every screening slot has its own voting session, so more than one
     // session can be open; the earliest screening comes first.
     List<MovieVotingSessionEntity> findByStatusOrderByScreening_StartTimeAsc(String status);
+
+    List<MovieVotingSessionEntity>
+    findAllByOrderByScreening_StartTimeDesc();
 }
