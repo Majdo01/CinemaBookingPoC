@@ -1,0 +1,145 @@
+﻿@page "/admin/voting-results"
+@namespace CinemaClient.Components.Pages.Admin
+@rendermode InteractiveServer
+@using System.Net
+@inject IHttpClientFactory HttpClientFactory
+
+<PageTitle>Voting results</PageTitle>
+<h1>Voting results</h1>
+<p>Review how many votes each published movie proposal has received.</p>
+
+<button class="btn btn-outline-secondary btn-sm mb-3" @onclick="LoadAsync" disabled="@isLoading">
+    Refresh
+</button>
+
+@if (isLoading)
+{
+    <p>Loading the voting results...</p>
+}
+else if (!string.IsNullOrEmpty(errorMessage))
+{
+    <div class="alert alert-danger" role="alert">@errorMessage</div>
+    <button class="btn btn-secondary btn-sm" @onclick="LoadAsync">Try again</button>
+}
+else if (sessions.Count == 0)
+{
+    <div class="alert alert-info" role="alert">
+        No voting sessions have been published yet, so there are no results to review.
+    </div>
+    <a class="btn btn-outline-secondary btn-sm" href="admin/movie-proposals/create">
+        Create movie proposals
+    </a>
+}
+else
+{
+    @foreach (VotingSessionDto session in sessions)
+    {
+        <section class="card mb-4" @key="session.Id">
+            <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div>
+                    <h2 class="h5 mb-0">@session.DisplayDate at @session.DisplayTime</h2>
+                    <span class="text-muted">@session.Room</span>
+                </div>
+
+                <div class="text-end">
+                    <span class="@StatusClass(session)">@StatusLabel(session)</span>
+                    <span class="d-block text-muted">@VoteTotalLabel(session.VoteTotal)</span>
+                </div>
+            </div>
+
+            <div class="card-body">
+                <VotingStatistics Proposals="session.Proposals" />
+
+                @if (session.VoteTotal == 0)
+                {
+                    <p class="text-muted mt-2 mb-0">
+                        No student has voted in this voting session yet.
+                    </p>
+                }
+            </div>
+        </section>
+    }
+}
+
+@code {
+    private List<VotingSessionDto> sessions = new();
+
+    private bool isLoading = true;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            using HttpResponseMessage response = await client.GetAsync("api/voting-sessions");
+
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                errorMessage =
+                    "The voting results are currently unavailable because the data server is down. " +
+                    "Please try again.";
+                return;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                errorMessage = await ReadApiErrorAsync(response)
+                               ?? $"The voting results could not be loaded (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+
+            List<VotingSessionDto>? loaded =
+                await response.Content.ReadFromJsonAsync<List<VotingSessionDto>>();
+
+            sessions = (loaded ?? new List<VotingSessionDto>())
+                .OrderByDescending(session => session.StartTimeValue)
+                .ToList();
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            sessions = new List<VotingSessionDto>();
+            errorMessage = "The voting results could not be loaded. Is the Cinema API running?";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static string StatusClass(VotingSessionDto session) =>
+        session.IsOpen ? "badge text-bg-success" : "badge text-bg-secondary";
+
+    private static string StatusLabel(VotingSessionDto session) =>
+        session.IsOpen ? "Voting open" : "Voting closed";
+
+    private static string VoteTotalLabel(int voteTotal) =>
+        voteTotal == 1 ? "1 vote in total" : $"{voteTotal} votes in total";
+
+    private static async Task<string?> ReadApiErrorAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            ApiError? error = await response.Content.ReadFromJsonAsync<ApiError>();
+            return string.IsNullOrWhiteSpace(error?.Error) ? null : error.Error;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private sealed class ApiError
+    {
+        public string? Error { get; set; }
+    }
+}
