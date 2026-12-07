@@ -10,6 +10,9 @@ namespace CinemaApi.Validation;
 /// </summary>
 public static class CreateScreeningRequestValidator
 {
+    /// <summary>The cinema has exactly one screening room.</summary>
+    public const string AuditoriumName = "Auditorium 2";
+
     /// <summary>
     /// The date-time format agreed for the gRPC contract. It matches what the
     /// Blazor client sends (<c>DateTime.ToString("s")</c>) and what the Java
@@ -33,14 +36,19 @@ public static class CreateScreeningRequestValidator
             return errors;
         }
 
-        if (string.IsNullOrWhiteSpace(request.MovieTitle))
+        if (request.MovieId <= 0)
         {
-            errors.Add("movieTitle must not be empty.");
+            errors.Add("movieId must identify a movie from the catalogue.");
         }
 
-        if (string.IsNullOrWhiteSpace(request.Room))
+        if (!string.IsNullOrWhiteSpace(request.Room) &&
+            !string.Equals(
+                request.Room.Trim(),
+                AuditoriumName,
+                StringComparison.OrdinalIgnoreCase))
         {
-            errors.Add("room must not be empty.");
+            errors.Add(
+                $"room must be {AuditoriumName}. The cinema has only one screening room.");
         }
 
         if (string.IsNullOrWhiteSpace(request.StartTime))

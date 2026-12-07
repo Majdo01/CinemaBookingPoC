@@ -23,9 +23,14 @@ public class VotingSessionsController : ControllerBase
         this.logger = logger;
     }
 
+    /// <summary>
+    /// Publishes the three movie proposals of one screening and answers with
+    /// the session that was actually stored, so the administrator sees the real
+    /// screening data and the real proposals instead of a guess.
+    /// </summary>
     [HttpPost]
     public async Task<IActionResult> CreateVotingSession(
-        [FromBody] CreateVotingSessionRequestDto request,
+        [FromBody] CreateVotingSessionRequestDto? request,
         CancellationToken cancellationToken)
     {
         IReadOnlyList<string> validationErrors =
@@ -42,15 +47,15 @@ public class VotingSessionsController : ControllerBase
         {
             var grpcRequest = new CreateMovieProposalRequest
             {
-                ScreeningId = request.ScreeningId
+                ScreeningId = request!.ScreeningId
             };
 
             grpcRequest.Proposals.AddRange(
-                request.Proposals.Select(proposal =>
+                request.Proposals!.Select(proposal =>
                     new Cinema.Grpc.MovieProposal
                     {
-                        MovieTitle = proposal.MovieTitle.Trim(),
-                        Description = proposal.Description.Trim()
+                        MovieId = proposal!.MovieId,
+                        Description = proposal.Description!.Trim()
                     }));
 
             var response = await movieProposalService.CreateMovieProposalsAsync(
@@ -61,14 +66,39 @@ public class VotingSessionsController : ControllerBase
             {
                 return GrpcErrorHandler.Error(
                     StatusCodes.Status400BadRequest,
-                    response.Message);
+                    string.IsNullOrWhiteSpace(response.Message)
+                        ? "The movie proposals could not be published."
+                        : response.Message);
+            }
+
+            PublishedVotingSession? session = response.VotingSession;
+
+            if (session is null)
+            {
+                // The publication may have happened, but answering 200 with an
+                // invented session would tell the administrator something that
+                // was never read back from the database.
+                return GrpcErrorHandler.Error(
+                    StatusCodes.Status502BadGateway,
+                    "The Cinema application server did not return the published voting session.");
             }
 
             return Ok(new
             {
-                response.VotingSessionId,
-                response.Status,
-                response.Message
+                id = session.VotingSessionId,
+                screeningId = session.ScreeningId,
+                startTime = session.StartTime,
+                room = session.Room,
+                status = session.Status,
+                proposals = session.Proposals
+                    .OrderBy(proposal => proposal.Position)
+                    .Select(proposal => new
+                    {
+                        id = proposal.ProposalId,
+                        movieId = proposal.MovieId,
+                        movieTitle = proposal.MovieTitle,
+                        description = proposal.Description
+                    })
             });
         }
         catch (RpcException exception)

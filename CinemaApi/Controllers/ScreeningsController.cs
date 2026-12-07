@@ -33,6 +33,7 @@ public class ScreeningsController : ControllerBase
             var screenings = response.Screenings.Select(screening => new
             {
                 screening.Id,
+                screening.MovieId,
                 screening.MovieTitle,
                 screening.StartTime,
                 screening.Room
@@ -66,9 +67,9 @@ public class ScreeningsController : ControllerBase
             var response = await screeningService.CreateScreeningAsync(
                 new CreateScreeningRequest
                 {
-                    MovieTitle = request.MovieTitle,
-                    StartTime = request.StartTime,
-                    Room = request.Room
+                    MovieId = request.MovieId,
+                    StartTime = request.StartTime.Trim(),
+                    Room = request.Room?.Trim() ?? string.Empty
                 },
                 cancellationToken);
 
@@ -88,6 +89,7 @@ public class ScreeningsController : ControllerBase
                 new
                 {
                     response.Screening.Id,
+                    response.Screening.MovieId,
                     response.Screening.MovieTitle,
                     response.Screening.StartTime,
                     response.Screening.Room

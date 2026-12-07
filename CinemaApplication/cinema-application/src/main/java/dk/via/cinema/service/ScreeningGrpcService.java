@@ -75,7 +75,7 @@ public class ScreeningGrpcService
 
     try {
       ScreeningEntity savedEntity = screeningService.createScreening(
-          request.getMovieTitle(),
+          request.getMovieId(),
           request.getStartTime(),
           request.getRoom());
 
@@ -243,11 +243,14 @@ public class ScreeningGrpcService
   }
   /** Entity to protobuf mapping, the endpoint's own responsibility. */
   private static Screening toProto(ScreeningEntity entity) {
+    Long movieId = entity.getMovieId();
+
     return Screening.newBuilder()
         .setId(entity.getId() == null ? 0L : entity.getId())
         .setMovieTitle(entity.getMovieTitle())
         .setStartTime(entity.getStartTime().toString())
         .setRoom(entity.getRoom())
+        .setMovieId(movieId == null ? 0L : movieId)
         .build();
   }
 

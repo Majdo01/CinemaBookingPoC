@@ -1,9 +1,12 @@
 package dk.via.cinema.service;
 
+import dk.via.cinema.entity.MovieEntity;
 import dk.via.cinema.entity.MovieProposalEntity;
 import dk.via.cinema.entity.MovieVotingSessionEntity;
 import dk.via.cinema.entity.ScreeningEntity;
+import dk.via.cinema.exception.ConflictException;
 import dk.via.cinema.exception.InvalidRequestException;
+import dk.via.cinema.exception.ResourceNotFoundException;
 import dk.via.cinema.repository.MovieProposalRepository;
 import dk.via.cinema.repository.MovieVotingSessionRepository;
 import dk.via.cinema.repository.ScreeningRepository;
@@ -11,31 +14,57 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 @Service
 public class MovieProposalService {
+    static final int PROPOSALS_PER_SESSION = 3;
+    static final int MAX_DESCRIPTION_LENGTH = 255;
+
     private final MovieProposalRepository movieProposalRepository;
     private final MovieVotingSessionRepository movieVotingSessionRepository;
     private final ScreeningRepository screeningRepository;
+    private final MovieService movieService;
 
     public MovieProposalService(
             MovieProposalRepository movieProposalRepository,
             MovieVotingSessionRepository movieVotingSessionRepository,
-            ScreeningRepository screeningRepository)
+            ScreeningRepository screeningRepository,
+            MovieService movieService)
     {
         this.movieProposalRepository = movieProposalRepository;
         this.movieVotingSessionRepository = movieVotingSessionRepository;
         this.screeningRepository = screeningRepository;
+        this.movieService = movieService;
     }
 
-    public record MovieProposalInput(String movieTitle, String description)
+    /**
+     * One proposal: a movie from the catalogue and the text the students read.
+     * The title is never entered by hand - it comes from the catalogue record.
+     */
+    public record MovieProposalInput(Long movieId, String description)
+    {
+
+    }
+
+    /**
+     * The session that was created, together with the proposals that were
+     * stored for it. Both are returned so the caller can answer with the data
+     * that is actually in the database instead of guessing it.
+     */
+    public record PublishedProposals(
+            MovieVotingSessionEntity votingSession,
+            List<MovieProposalEntity> proposals)
     {
 
     }
 
     @Transactional
-    public MovieVotingSessionEntity createAndPublishProposals(Long screeningId, List<MovieProposalInput> proposals) {
+    public PublishedProposals createAndPublishProposals(Long screeningId, List<MovieProposalInput> proposals) {
 
         //validating the screening id
         if (screeningId == null || screeningId <= 0) {
@@ -43,72 +72,101 @@ public class MovieProposalService {
         }
 
         //validating the number of proposals
-        if (proposals == null || proposals.size() != 3)
+        if (proposals == null || proposals.size() != PROPOSALS_PER_SESSION)
         {
             throw new InvalidRequestException("Exactly three movie proposals are required.");
         }
 
-        //validating each movie proposals
-        for (MovieProposalInput proposal:proposals)
+        //validating each movie proposal; the descriptions are trimmed first so
+        //the checks and the stored data agree
+        List<MovieProposalInput> normalisedProposals = new ArrayList<>(proposals.size());
+        Set<Long> selectedMovieIds = new HashSet<>();
+
+        for (MovieProposalInput proposal : proposals)
         {
-            if (proposals == null ||
-                    proposal.movieTitle() == null ||
-                    proposal.movieTitle.isBlank()
-            )
-            {
-                throw new InvalidRequestException("Movie title is required.");
-            }
-            if (proposal.description()==null || proposal.description().isBlank())
-            {
-                throw new InvalidRequestException("Movie description is required");
+            if (proposal == null) {
+                throw new InvalidRequestException("Movie proposal cannot be empty.");
             }
 
-            if (proposal.movieTitle.length()>255||
-            proposal.description().length()>255)
-            {
-                throw new InvalidRequestException("Title and description cannot exceed 255 characters.");
+            if (proposal.movieId() == null || proposal.movieId() <= 0) {
+                throw new InvalidRequestException(
+                        "A movie from the catalogue must be selected for every proposal.");
             }
+
+            // The database also rejects this, but a readable message beats a
+            // constraint violation.
+            if (!selectedMovieIds.add(proposal.movieId())) {
+                throw new InvalidRequestException(
+                        "The same movie cannot be proposed twice in one voting session.");
+            }
+
+            String description = proposal.description() == null
+                    ? ""
+                    : proposal.description().trim();
+
+            if (description.isEmpty())
+            {
+                throw new InvalidRequestException("Movie description is required.");
+            }
+
+            if (description.length() > MAX_DESCRIPTION_LENGTH)
+            {
+                throw new InvalidRequestException(
+                        "A description cannot exceed 255 characters.");
+            }
+
+            normalisedProposals.add(
+                    new MovieProposalInput(proposal.movieId(), description));
+        }
+
+        //every proposal must point at a real catalogue row
+        Map<Long, MovieEntity> moviesById = new HashMap<>();
+
+        for (MovieProposalInput proposal : normalisedProposals) {
+            moviesById.put(
+                    proposal.movieId(),
+                    movieService.requireMovie(proposal.movieId()));
         }
 
         //getting the selected screening
-        ScreeningEntity screening = screeningRepository.findById(screeningId).orElseThrow(()-> new InvalidRequestException("Screening does not exist."));
+        ScreeningEntity screening = screeningRepository.findById(screeningId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                        "Screening with id " + screeningId + " does not exist."));
 
-        //Check whether the screening already has a voting session
+        //Check whether the screening already has a voting session. Every
+        //screening slot has its own session, but a slot has only one.
         if (movieVotingSessionRepository.existsByScreening_Id(screeningId))
         {
-            throw new InvalidRequestException("A voting session already exists for this screening.");
-        }
-
-
-        // Check whether another voting session is open
-        if (movieVotingSessionRepository.existsByStatus("OPEN"))
-        {
-            throw new InvalidRequestException("Another voting session is already open.");
+            throw new ConflictException("A voting session already exists for this screening.");
         }
 
         // create and save the voting session
-        MovieVotingSessionEntity votingSession = new MovieVotingSessionEntity(screening);
+        MovieVotingSessionEntity votingSession =
+                movieVotingSessionRepository.save(new MovieVotingSessionEntity(screening));
 
-        votingSession = movieVotingSessionRepository.save(votingSession);
+        // creating movie proposal entities in publication order
+        List<MovieProposalEntity> movieProposals = new ArrayList<>(PROPOSALS_PER_SESSION);
 
-        // creating movie proposal entities
-        List<MovieProposalEntity> movieProposals = new ArrayList<>();
+        int position = 1;
 
-        for (MovieProposalInput proposal : proposals)
+        for (MovieProposalInput proposal : normalisedProposals)
         {
             MovieProposalEntity movieProposal =
                     new MovieProposalEntity(
                             votingSession,
-                            proposal.movieTitle().trim(),
-                            proposal.description().trim());
+                            moviesById.get(proposal.movieId()),
+                            proposal.description(),
+                            position);
 
             movieProposals.add(movieProposal);
+            position++;
         }
 
-        // saving all movie proposals
+        // saving all movie proposals; any failure here rolls back the session
+        // as well, because the whole method runs in one transaction
         movieProposalRepository.saveAll(movieProposals);
 
-        return votingSession;
+        return new PublishedProposals(votingSession, movieProposals);
     }
 
 }

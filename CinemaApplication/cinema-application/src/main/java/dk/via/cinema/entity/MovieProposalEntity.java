@@ -14,19 +14,30 @@ public class MovieProposalEntity {
   @JoinColumn(name = "voting_session_id", nullable = false)
   private MovieVotingSessionEntity votingSession;
 
-  @Column(name = "movie_title", nullable = false)
-  private String movieTitle;
+  // The catalogue movie that is proposed. Votes reference this proposal, so a
+  // winning proposal keeps the exact movie a screening must be created for.
+  @ManyToOne
+  @JoinColumn(name = "movie_id", nullable = false)
+  private MovieEntity movie;
 
   @Column(name = "description", nullable = false)
   private String description;
 
+  // 1-based position of the proposal inside its voting session. The database
+  // has a unique index on (voting_session_id, proposal_position), so reading
+  // the proposals ordered by this column is deterministic.
+  @Column(name = "proposal_position", nullable = false)
+  private int position;
+
   public MovieProposalEntity(
       MovieVotingSessionEntity votingSession,
-      String movieTitle,
-      String description) {
+      MovieEntity movie,
+      String description,
+      int position) {
     this.votingSession = votingSession;
-    this.movieTitle = movieTitle;
+    this.movie = movie;
     this.description = description;
+    this.position = position;
   }
 
   public MovieProposalEntity() {
@@ -40,11 +51,23 @@ public class MovieProposalEntity {
     return votingSession;
   }
 
+  public MovieEntity getMovie() {
+    return movie;
+  }
+
+  public Long getMovieId() {
+    return movie == null ? null : movie.getId();
+  }
+
   public String getMovieTitle() {
-    return movieTitle;
+    return movie == null ? null : movie.getTitle();
   }
 
   public String getDescription() {
     return description;
+  }
+
+  public int getPosition() {
+    return position;
   }
 }

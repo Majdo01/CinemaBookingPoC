@@ -1,0 +1,453 @@
+package dk.via.cinema.service;
+
+import dk.via.cinema.entity.MovieEntity;
+import dk.via.cinema.entity.MovieProposalEntity;
+import dk.via.cinema.entity.MovieVotingSessionEntity;
+import dk.via.cinema.entity.ScreeningEntity;
+import dk.via.cinema.exception.InvalidRequestException;
+import dk.via.cinema.grpc.CreateMovieProposalRequest;
+import dk.via.cinema.grpc.CreateMovieProposalResponse;
+import dk.via.cinema.grpc.MovieProposal;
+import dk.via.cinema.grpc.PublishedVotingSession;
+import dk.via.cinema.repository.MovieProposalRepository;
+import dk.via.cinema.repository.MovieVotingSessionRepository;
+import dk.via.cinema.repository.ScreeningRepository;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import io.grpc.stub.StreamObserver;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class MovieProposalGrpcServiceTest {
+
+    @Mock
+    private MovieProposalRepository movieProposalRepository;
+
+    @Mock
+    private MovieVotingSessionRepository movieVotingSessionRepository;
+
+    @Mock
+    private ScreeningRepository screeningRepository;
+
+    @Mock
+    private MovieService movieService;
+
+    private MovieProposalGrpcService movieProposalGrpcService;
+
+    @BeforeEach
+    void setUp() {
+        // The endpoint delegates to the real business service, so these tests
+        // cover the path from the protobuf request to the protobuf response.
+        movieProposalGrpcService = new MovieProposalGrpcService(
+                new MovieProposalService(
+                        movieProposalRepository,
+                        movieVotingSessionRepository,
+                        screeningRepository,
+                        movieService));
+    }
+
+    @Test
+    void createMovieProposalsReturnsTheStoredSessionAndAllThreeProposals() {
+        mockSuccessfulPublication();
+
+        CapturingObserver<CreateMovieProposalResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createMovieProposals(
+                request(10L, threeProposals()), observer);
+
+        assertNull(observer.error, "a successful publication must not report an error");
+        assertTrue(observer.completed, "the response must be completed");
+        assertEquals(1, observer.values.size());
+
+        CreateMovieProposalResponse response = observer.values.get(0);
+
+        assertTrue(response.getSuccess());
+        assertEquals("Movie proposals published successfully.", response.getMessage());
+        assertEquals(3L, response.getVotingSessionId());
+        assertEquals("OPEN", response.getStatus());
+
+        PublishedVotingSession session = response.getVotingSession();
+
+        assertEquals(3L, session.getVotingSessionId());
+        assertEquals(10L, session.getScreeningId());
+        assertEquals("2026-12-05T21:00", session.getStartTime());
+        assertEquals("Auditorium 2", session.getRoom());
+        assertEquals("OPEN", session.getStatus());
+
+        assertEquals(3, session.getProposalsCount());
+
+        assertEquals(100L, session.getProposals(0).getProposalId());
+        assertEquals(1, session.getProposals(0).getPosition());
+        assertEquals(1L, session.getProposals(0).getMovieId());
+        assertEquals("Dune: Part Two", session.getProposals(0).getMovieTitle());
+        assertEquals("Paul and the Fremen.",
+                session.getProposals(0).getDescription());
+
+        assertEquals(101L, session.getProposals(1).getProposalId());
+        assertEquals(2, session.getProposals(1).getPosition());
+        assertEquals(2L, session.getProposals(1).getMovieId());
+        assertEquals("Oppenheimer", session.getProposals(1).getMovieTitle());
+
+        assertEquals(102L, session.getProposals(2).getProposalId());
+        assertEquals(3, session.getProposals(2).getPosition());
+        assertEquals(3L, session.getProposals(2).getMovieId());
+        assertEquals("Perfect Days", session.getProposals(2).getMovieTitle());
+    }
+
+    @Test
+    void createMovieProposalsTrimsTheStoredDescription() {
+        mockSuccessfulPublication();
+
+        CapturingObserver<CreateMovieProposalResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createMovieProposals(
+                request(10L, List.of(
+                        new MovieProposalService.MovieProposalInput(
+                                1L, "  Paul and the Fremen.  "),
+                        new MovieProposalService.MovieProposalInput(2L, "b"),
+                        new MovieProposalService.MovieProposalInput(3L, "c"))),
+                observer);
+
+        PublishedVotingSession session = observer.values.get(0).getVotingSession();
+
+        assertEquals("Dune: Part Two", session.getProposals(0).getMovieTitle());
+        assertEquals("Paul and the Fremen.",
+                session.getProposals(0).getDescription());
+    }
+
+    @Test
+    void createMovieProposalsWithTwoProposalsReportsInvalidArgument() {
+        CapturingObserver<CreateMovieProposalResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createMovieProposals(
+                request(10L, List.of(
+                        new MovieProposalService.MovieProposalInput(1L, "a"),
+                        new MovieProposalService.MovieProposalInput(2L, "b"))),
+                observer);
+
+        StatusRuntimeException error = observer.status();
+        assertEquals(Status.Code.INVALID_ARGUMENT, error.getStatus().getCode());
+        assertEquals("Exactly three movie proposals are required.",
+                error.getStatus().getDescription());
+        assertTrue(observer.values.isEmpty());
+        assertFalse(observer.completed);
+    }
+
+    @Test
+    void createMovieProposalsWithoutAMovieReportsInvalidArgument() {
+        CapturingObserver<CreateMovieProposalResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createMovieProposals(
+                request(10L, List.of(
+                        new MovieProposalService.MovieProposalInput(0L, "a"),
+                        new MovieProposalService.MovieProposalInput(2L, "b"),
+                        new MovieProposalService.MovieProposalInput(3L, "c"))),
+                observer);
+
+        assertEquals(Status.Code.INVALID_ARGUMENT,
+                observer.status().getStatus().getCode());
+    }
+
+    @Test
+    void createMovieProposalsWithTheSameMovieTwiceReportsInvalidArgument() {
+        CapturingObserver<CreateMovieProposalResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createMovieProposals(
+                request(10L, List.of(
+                        new MovieProposalService.MovieProposalInput(1L, "a"),
+                        new MovieProposalService.MovieProposalInput(1L, "b"),
+                        new MovieProposalService.MovieProposalInput(3L, "c"))),
+                observer);
+
+        assertEquals(Status.Code.INVALID_ARGUMENT,
+                observer.status().getStatus().getCode());
+        assertEquals("The same movie cannot be proposed twice in one voting session.",
+                observer.status().getStatus().getDescription());
+    }
+
+    @Test
+    void createMovieProposalsWithAnOverlongDescriptionReportsInvalidArgument() {
+        CapturingObserver<CreateMovieProposalResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createMovieProposals(
+                request(10L, List.of(
+                        new MovieProposalService.MovieProposalInput(
+                                1L, "A".repeat(256)),
+                        new MovieProposalService.MovieProposalInput(2L, "b"),
+                        new MovieProposalService.MovieProposalInput(3L, "c"))),
+                observer);
+
+        StatusRuntimeException error = observer.status();
+        assertEquals(Status.Code.INVALID_ARGUMENT, error.getStatus().getCode());
+        assertTrue(error.getStatus().getDescription().contains("255"));
+    }
+
+    @Test
+    void createMovieProposalsForAnUnknownCatalogueMovieReportsInvalidArgument() {
+        when(movieService.requireMovie(1L)).thenReturn(movie(1L, "Dune: Part Two"));
+        when(movieService.requireMovie(2L)).thenReturn(movie(2L, "Oppenheimer"));
+        when(movieService.requireMovie(99L)).thenThrow(new InvalidRequestException(
+                "Movie with id 99 does not exist in the catalogue."));
+
+        CapturingObserver<CreateMovieProposalResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createMovieProposals(
+                request(10L, List.of(
+                        new MovieProposalService.MovieProposalInput(1L, "a"),
+                        new MovieProposalService.MovieProposalInput(2L, "b"),
+                        new MovieProposalService.MovieProposalInput(99L, "c"))),
+                observer);
+
+        assertEquals(Status.Code.INVALID_ARGUMENT,
+                observer.status().getStatus().getCode());
+        assertTrue(observer.status().getStatus().getDescription().contains("99"));
+    }
+
+    @Test
+    void createMovieProposalsForAnUnknownScreeningReportsNotFound() {
+        stubMovies();
+        when(screeningRepository.findById(99L)).thenReturn(Optional.empty());
+
+        CapturingObserver<CreateMovieProposalResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createMovieProposals(
+                request(99L, threeProposals()), observer);
+
+        StatusRuntimeException error = observer.status();
+        assertEquals(Status.Code.NOT_FOUND, error.getStatus().getCode());
+        assertTrue(error.getStatus().getDescription().contains("99"));
+        assertFalse(observer.completed);
+    }
+
+    @Test
+    void createMovieProposalsForAScreeningThatAlreadyHasASessionReportsAlreadyExists() {
+        stubMovies();
+        when(screeningRepository.findById(10L))
+                .thenReturn(Optional.of(screening(10L)));
+        when(movieVotingSessionRepository.existsByScreening_Id(10L))
+                .thenReturn(true);
+
+        CapturingObserver<CreateMovieProposalResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createMovieProposals(
+                request(10L, threeProposals()), observer);
+
+        StatusRuntimeException error = observer.status();
+        assertEquals(Status.Code.ALREADY_EXISTS, error.getStatus().getCode());
+        assertEquals("A voting session already exists for this screening.",
+                error.getStatus().getDescription());
+    }
+
+    @Test
+    void createMovieProposalsReportsAlreadyExistsWhenTheUniqueConstraintRejectsTheSession() {
+        // Simulates a simultaneous request that published this screening
+        // between the existence check and the insert.
+        stubMovies();
+        when(screeningRepository.findById(10L))
+                .thenReturn(Optional.of(screening(10L)));
+        when(movieVotingSessionRepository.existsByScreening_Id(10L))
+                .thenReturn(false);
+        when(movieVotingSessionRepository.save(any(MovieVotingSessionEntity.class)))
+                .thenThrow(new DataIntegrityViolationException(
+                        "duplicate key value violates unique constraint "
+                                + "\"uq_voting_sessions_screening\""));
+
+        CapturingObserver<CreateMovieProposalResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createMovieProposals(
+                request(10L, threeProposals()), observer);
+
+        StatusRuntimeException error = observer.status();
+        assertEquals(Status.Code.ALREADY_EXISTS, error.getStatus().getCode());
+        assertEquals("A voting session already exists for this screening.",
+                error.getStatus().getDescription());
+
+        // Database details must never reach the client.
+        assertFalse(error.getStatus().getDescription().contains("duplicate key"));
+        assertFalse(observer.completed);
+    }
+
+    @Test
+    void createMovieProposalsReportsUnavailableWhenTheDatabaseIsDown() {
+        when(movieService.requireMovie(1L)).thenThrow(
+                new DataAccessResourceFailureException(
+                        "connection refused by database server"));
+
+        CapturingObserver<CreateMovieProposalResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createMovieProposals(
+                request(10L, threeProposals()), observer);
+
+        StatusRuntimeException error = observer.status();
+        assertEquals(Status.Code.UNAVAILABLE, error.getStatus().getCode());
+        assertFalse(error.getStatus().getDescription()
+                .contains("connection refused"));
+        assertFalse(observer.completed);
+    }
+
+    @Test
+    void createMovieProposalsReportsInternalErrorForAnUnexpectedFailure() {
+        when(movieService.requireMovie(1L))
+                .thenThrow(new IllegalStateException("unexpected failure"));
+
+        CapturingObserver<CreateMovieProposalResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createMovieProposals(
+                request(10L, threeProposals()), observer);
+
+        StatusRuntimeException error = observer.status();
+        assertEquals(Status.Code.INTERNAL, error.getStatus().getCode());
+        assertEquals("Movie proposals could not be published.",
+                error.getStatus().getDescription());
+        assertFalse(error.getStatus().getDescription()
+                .contains("unexpected failure"));
+        assertFalse(observer.completed);
+    }
+
+    private void stubMovies() {
+        lenient().when(movieService.requireMovie(1L))
+                .thenReturn(movie(1L, "Dune: Part Two"));
+        lenient().when(movieService.requireMovie(2L))
+                .thenReturn(movie(2L, "Oppenheimer"));
+        lenient().when(movieService.requireMovie(3L))
+                .thenReturn(movie(3L, "Perfect Days"));
+    }
+
+    private void mockSuccessfulPublication() {
+        stubMovies();
+        when(screeningRepository.findById(10L))
+                .thenReturn(Optional.of(screening(10L)));
+        when(movieVotingSessionRepository.existsByScreening_Id(10L))
+                .thenReturn(false);
+
+        when(movieVotingSessionRepository.save(any(MovieVotingSessionEntity.class)))
+                .thenAnswer(invocation -> {
+                    MovieVotingSessionEntity session = invocation.getArgument(0);
+                    ReflectionTestUtils.setField(session, "id", 3L);
+                    return session;
+                });
+
+        when(movieProposalRepository.saveAll(anyList()))
+                .thenAnswer(invocation -> {
+                    List<MovieProposalEntity> saved = invocation.getArgument(0);
+                    long nextId = 100L;
+
+                    for (MovieProposalEntity proposal : saved) {
+                        ReflectionTestUtils.setField(proposal, "id", nextId);
+                        nextId++;
+                    }
+
+                    return saved;
+                });
+    }
+
+    private static CreateMovieProposalRequest request(
+            long screeningId,
+            List<MovieProposalService.MovieProposalInput> proposals) {
+
+        CreateMovieProposalRequest.Builder builder =
+                CreateMovieProposalRequest.newBuilder().setScreeningId(screeningId);
+
+        for (MovieProposalService.MovieProposalInput proposal : proposals) {
+            builder.addProposals(MovieProposal.newBuilder()
+                    .setMovieId(proposal.movieId() == null ? 0L : proposal.movieId())
+                    .setDescription(proposal.description() == null
+                            ? ""
+                            : proposal.description())
+                    .build());
+        }
+
+        return builder.build();
+    }
+
+    private static List<MovieProposalService.MovieProposalInput> threeProposals() {
+        return List.of(
+                new MovieProposalService.MovieProposalInput(
+                        1L, "Paul and the Fremen."),
+                new MovieProposalService.MovieProposalInput(
+                        2L, "The making of the bomb."),
+                new MovieProposalService.MovieProposalInput(
+                        3L, "A Tokyo toilet cleaner."));
+    }
+
+    private static MovieEntity movie(long id, String title) {
+        MovieEntity movie = new MovieEntity(title);
+        ReflectionTestUtils.setField(movie, "id", id);
+        return movie;
+    }
+
+    private static ScreeningEntity screening(long id) {
+        ScreeningEntity screening = new ScreeningEntity(
+                "Dune: Part Two",
+                LocalDateTime.of(2026, 12, 5, 21, 0),
+                "Auditorium 2");
+
+        ReflectionTestUtils.setField(screening, "id", id);
+        return screening;
+    }
+
+    /** Minimal observer that records what the service publishes. */
+    private static final class CapturingObserver<T>
+            implements StreamObserver<T> {
+
+        private final List<T> values = new ArrayList<>();
+        private Throwable error;
+        private boolean completed;
+
+        @Override
+        public void onNext(T value) {
+            values.add(value);
+        }
+
+        @Override
+        public void onError(Throwable throwable) {
+            this.error = throwable;
+        }
+
+        @Override
+        public void onCompleted() {
+            this.completed = true;
+        }
+
+        private StatusRuntimeException status() {
+            assertNotNull(error, "expected the call to fail");
+            assertTrue(error instanceof StatusRuntimeException,
+                    "expected a StatusRuntimeException");
+            return (StatusRuntimeException) error;
+        }
+    }
+}

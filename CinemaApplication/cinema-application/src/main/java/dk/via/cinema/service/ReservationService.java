@@ -48,6 +48,13 @@ public class ReservationService {
       "Reservations are closed because the screening has already started "
           + "or passed.";
 
+  /**
+   * Returned for an unknown reservation and for one owned by another student,
+   * so the endpoint does not reveal which reservation ids exist.
+   */
+  public static final String RESERVATION_NOT_FOUND_MESSAGE =
+      "The reservation does not exist or is no longer active.";
+
   private final ScreeningRepository screeningRepository;
   private final ReservationRepository reservationRepository;
   private final Clock clock;
@@ -188,14 +195,14 @@ public class ReservationService {
           "studentEmail must be a valid email address.");
     }
 
-    // One statement, so another request cannot slip in between the ownership
-    // check and the delete.
-    long deletedCount = reservationRepository
+    // One statement that matches the id and the student's address, so another
+    // request cannot slip in between the ownership check and the delete, and a
+    // reservation owned by somebody else is never deleted.
+    int deletedCount = reservationRepository
         .removeByIdAndStudentEmail(reservationId, studentEmail);
 
     if (deletedCount == 0) {
-      throw new ResourceNotFoundException(
-          "The reservation does not exist or no longer available.");
+      throw new ResourceNotFoundException(RESERVATION_NOT_FOUND_MESSAGE);
     }
   }
 

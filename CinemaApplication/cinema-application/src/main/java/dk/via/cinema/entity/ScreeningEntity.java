@@ -14,6 +14,13 @@ public class ScreeningEntity {
   @Column(name = "movie_title", nullable = false)
   private String movieTitle;
 
+  // The catalogue movie this screening shows. Nullable only so rows written
+  // before the catalogue existed (and test fixtures) still load; every
+  // screening created through the service sets it.
+  @ManyToOne
+  @JoinColumn(name = "movie_id")
+  private MovieEntity movie;
+
   @Column(name = "start_time", nullable = false)
   private LocalDateTime startTime;
 
@@ -26,6 +33,13 @@ public class ScreeningEntity {
     this.room = room;
   }
 
+  public ScreeningEntity(MovieEntity movie, LocalDateTime startTime, String room){
+    this.movie = movie;
+    this.movieTitle = movie.getTitle();
+    this.startTime = startTime;
+    this.room = room;
+  }
+
   public ScreeningEntity() {
   }
 
@@ -33,8 +47,16 @@ public class ScreeningEntity {
     return id;
   }
 
+  public MovieEntity getMovie() {
+    return movie;
+  }
+
+  public Long getMovieId() {
+    return movie == null ? null : movie.getId();
+  }
+
   public String getMovieTitle() {
-    return movieTitle;
+    return movie == null ? movieTitle : movie.getTitle();
   }
 
   public LocalDateTime getStartTime() {

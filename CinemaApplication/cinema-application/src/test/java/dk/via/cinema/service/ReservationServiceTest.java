@@ -3,6 +3,8 @@ package dk.via.cinema.service;
 import dk.via.cinema.entity.ReservationEntity;
 import dk.via.cinema.entity.ScreeningEntity;
 import dk.via.cinema.exception.ConflictException;
+import dk.via.cinema.exception.InvalidRequestException;
+import dk.via.cinema.exception.ResourceNotFoundException;
 import dk.via.cinema.exception.ScreeningUnavailableException;
 import dk.via.cinema.repository.ReservationRepository;
 import dk.via.cinema.repository.ScreeningRepository;
@@ -16,11 +18,13 @@ import org.springframework.test.util.ReflectionTestUtils;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -129,6 +133,110 @@ class ReservationServiceTest {
         exception.getMessage());
 
     verify(reservationRepository, never()).save(any(ReservationEntity.class));
+  }
+
+  @Test
+  void reservationsOfAStudentAreFoundWithTheNormalisedEmail() {
+    ScreeningEntity screening = screeningStartingAt(NOW.plusDays(1));
+
+    when(reservationRepository.findByStudentEmailOrderByIdAsc("ada@via.dk"))
+        .thenReturn(List.of(reservation(5L, screening, "A5")));
+
+    List<ReservationEntity> found =
+        reservationService.getReservationsForStudent("  Ada@VIA.dk ");
+
+    assertEquals(1, found.size());
+    assertEquals(5L, found.get(0).getId());
+    assertEquals("A5", found.get(0).getSeatNumber());
+    assertEquals("ada@via.dk", found.get(0).getStudentEmail());
+    assertEquals("Dune: Part Two", found.get(0).getScreening().getMovieTitle());
+
+    verify(reservationRepository)
+        .findByStudentEmailOrderByIdAsc("ada@via.dk");
+  }
+
+  @Test
+  void aStudentWithoutReservationsGetsAnEmptyList() {
+    when(reservationRepository.findByStudentEmailOrderByIdAsc("grace@via.dk"))
+        .thenReturn(List.of());
+
+    assertTrue(
+        reservationService.getReservationsForStudent("grace@via.dk").isEmpty());
+  }
+
+  @Test
+  void reservationsAreNotLoadedForAnInvalidEmail() {
+    assertThrows(
+        InvalidRequestException.class,
+        () -> reservationService.getReservationsForStudent("ada@via"));
+
+    verifyNoInteractions(reservationRepository);
+  }
+
+  @Test
+  void cancellingAnExistingReservationDeletesItForThatStudent() {
+    when(reservationRepository.removeByIdAndStudentEmail(5L, "ada@via.dk"))
+        .thenReturn(1);
+
+    reservationService.cancelReservation(5L, "  Ada@VIA.dk ");
+
+    verify(reservationRepository).removeByIdAndStudentEmail(5L, "ada@via.dk");
+  }
+
+  @Test
+  void cancellingAnotherStudentsReservationIsReportedAsNotFound() {
+    // The delete matches the id and the student's address, so a reservation
+    // owned by somebody else deletes nothing.
+    when(reservationRepository.removeByIdAndStudentEmail(5L, "grace@via.dk"))
+        .thenReturn(0);
+
+    ResourceNotFoundException exception = assertThrows(
+        ResourceNotFoundException.class,
+        () -> reservationService.cancelReservation(5L, "grace@via.dk"));
+
+    assertEquals(
+        ReservationService.RESERVATION_NOT_FOUND_MESSAGE,
+        exception.getMessage());
+
+    verify(reservationRepository).removeByIdAndStudentEmail(5L, "grace@via.dk");
+  }
+
+  @Test
+  void cancellingAReservationThatDoesNotExistIsReportedAsNotFound() {
+    when(reservationRepository.removeByIdAndStudentEmail(99L, "ada@via.dk"))
+        .thenReturn(0);
+
+    assertThrows(
+        ResourceNotFoundException.class,
+        () -> reservationService.cancelReservation(99L, "ada@via.dk"));
+  }
+
+  @Test
+  void cancellingWithAnInvalidReservationIdIsRejected() {
+    assertThrows(
+        InvalidRequestException.class,
+        () -> reservationService.cancelReservation(0L, "ada@via.dk"));
+
+    verifyNoInteractions(reservationRepository);
+  }
+
+  @Test
+  void cancellingWithAnInvalidEmailIsRejected() {
+    assertThrows(
+        InvalidRequestException.class,
+        () -> reservationService.cancelReservation(5L, "ada@via"));
+
+    verifyNoInteractions(reservationRepository);
+  }
+
+  private static ReservationEntity reservation(
+      long id,
+      ScreeningEntity screening,
+      String seatNumber) {
+    ReservationEntity entity = new ReservationEntity(
+        screening, seatNumber, "Ada", "Lovelace", "ada@via.dk");
+    ReflectionTestUtils.setField(entity, "id", id);
+    return entity;
   }
 
   private static ScreeningEntity screeningStartingAt(LocalDateTime startTime) {

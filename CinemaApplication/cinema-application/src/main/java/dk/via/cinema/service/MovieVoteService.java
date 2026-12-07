@@ -34,6 +34,7 @@ public class MovieVoteService {
     public record VotingResult(
             Long proposalId,
             Long votingSessionId,
+            Long movieId,
             String movieTitle,
             String description,
             long voteCount)
@@ -48,7 +49,7 @@ public class MovieVoteService {
         }
 
         List<MovieProposalEntity> proposals =
-                movieProposalRepository.findByVotingSession_Id(
+                movieProposalRepository.findByVotingSession_IdOrderByPositionAsc(
                         votingSessionId);
 
         List<VotingResult> results = new ArrayList<>();
@@ -62,6 +63,7 @@ public class MovieVoteService {
             results.add(new VotingResult(
                     proposal.getId(),
                     votingSessionId,
+                    proposal.getMovieId(),
                     proposal.getMovieTitle(),
                     proposal.getDescription(),
                     voteCount));
@@ -73,13 +75,24 @@ public class MovieVoteService {
     @Transactional(readOnly = true)
     public List<VotingResult> getOpenMovieProposals() {
 
-        MovieVotingSessionEntity votingSession =
-                movieVotingSessionRepository.findByStatus("OPEN")
-                        .orElseThrow(() ->
-                                new ResourceNotFoundException(
-                                        "No open voting session available."));
+        List<MovieVotingSessionEntity> openSessions =
+                movieVotingSessionRepository
+                        .findByStatusOrderByScreening_StartTimeAsc("OPEN");
 
-        return getVotingResults(votingSession.getId());
+        if (openSessions.isEmpty()) {
+            throw new ResourceNotFoundException(
+                    "No open voting session available.");
+        }
+
+        // Every screening slot has its own voting session, so several sessions
+        // can be open at the same time; the earliest screening comes first.
+        List<VotingResult> results = new ArrayList<>();
+
+        for (MovieVotingSessionEntity openSession : openSessions) {
+            results.addAll(getVotingResults(openSession.getId()));
+        }
+
+        return results;
     }
 
     @Transactional

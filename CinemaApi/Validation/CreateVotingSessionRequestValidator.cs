@@ -3,29 +3,42 @@ using CinemaApi.DTOs;
 namespace CinemaApi.Validation;
 
 /// <summary>
+/// The request body must be present.
 /// The screening ID must be greater than zero.
 /// Exactly three movie proposals must be provided.
-/// Each movie proposal must have a title.
-/// Each movie proposal must have a description.
-/// The title and description cannot exceed 255 characters.
+/// Every proposal must select a movie from the catalogue.
+/// The three movies must be different.
+/// Every proposal must have a description of at most 255 characters.
 /// </summary>
 public class CreateVotingSessionRequestValidator
 {
+    public const int RequiredProposals = 3;
+    public const int MaxTextLength = 255;
+
     public static IReadOnlyList<string> Validate(
-        CreateVotingSessionRequestDto request)
+        CreateVotingSessionRequestDto? request)
     {
         var errors = new List<string>();
+
+        if (request is null)
+        {
+            errors.Add("A request body is required.");
+            return errors;
+        }
 
         if (request.ScreeningId <= 0)
         {
             errors.Add("Screening ID must be greater than 0.");
         }
 
-        if (request.Proposals == null || request.Proposals.Count != 3)
+        if (request.Proposals == null || request.Proposals.Count != RequiredProposals)
         {
             errors.Add("Exactly three movie proposals are required.");
             return errors;
         }
+
+        var selectedMovieIds = new HashSet<long>();
+        var duplicateReported = false;
 
         foreach (var proposal in request.Proposals)
         {
@@ -35,20 +48,29 @@ public class CreateVotingSessionRequestValidator
                 continue;
             }
 
-            if (string.IsNullOrWhiteSpace(proposal.MovieTitle))
+            if (proposal.MovieId <= 0)
             {
-                errors.Add("Movie title is required.");
+                errors.Add("Every proposal must select a movie from the catalogue.");
+            }
+            else if (!selectedMovieIds.Add(proposal.MovieId) && !duplicateReported)
+            {
+                errors.Add(
+                    "The same movie cannot be proposed twice in one voting session.");
+                duplicateReported = true;
             }
 
-            if (string.IsNullOrWhiteSpace(proposal.Description))
+            // The value that is sent is trimmed, so the limit is checked
+            // against the value that will actually be stored.
+            string description = proposal.Description?.Trim() ?? string.Empty;
+
+            if (description.Length == 0)
             {
                 errors.Add("Movie description is required.");
             }
 
-            if (proposal.MovieTitle?.Length > 255 ||
-                proposal.Description?.Length > 255)
+            if (description.Length > MaxTextLength)
             {
-                errors.Add("Title and description cannot exceed 255 characters.");
+                errors.Add("A description cannot exceed 255 characters.");
             }
         }
 

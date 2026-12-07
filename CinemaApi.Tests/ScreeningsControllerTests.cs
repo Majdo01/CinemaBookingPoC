@@ -2,6 +2,7 @@ using System.Text.Json;
 using Cinema.Grpc;
 using CinemaApi.Controllers;
 using CinemaApi.DTOs;
+using CinemaApi.Validation;
 using Grpc.Core;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -20,7 +21,7 @@ public class ScreeningsControllerTests
         new(service, NullLogger<ScreeningsController>.Instance);
 
     private static CreateScreeningRequestDto ValidRequest() =>
-        new("Perfect Days", "2026-12-05T21:00:00", "Sal 2");
+        new(7, "2026-12-05T21:00:00", CreateScreeningRequestValidator.AuditoriumName);
 
     private static RpcException RpcError(StatusCode statusCode, string detail) =>
         new(new Status(statusCode, detail));
@@ -38,9 +39,10 @@ public class ScreeningsControllerTests
                 Screening = new Screening
                 {
                     Id = 42,
-                    MovieTitle = request.MovieTitle,
+                    MovieId = request.MovieId,
+                    MovieTitle = "Perfect Days",
                     StartTime = request.StartTime,
-                    Room = request.Room
+                    Room = "Auditorium 2"
                 }
             })
         };
@@ -61,57 +63,80 @@ public class ScreeningsControllerTests
 
         JsonElement body = Serialize(created.Value);
         Assert.Equal(42, body.GetProperty("id").GetInt64());
+        Assert.Equal(7, body.GetProperty("movieId").GetInt64());
         Assert.Equal("Perfect Days", body.GetProperty("movieTitle").GetString());
         Assert.Equal("2026-12-05T21:00:00", body.GetProperty("startTime").GetString());
-        Assert.Equal("Sal 2", body.GetProperty("room").GetString());
+        Assert.Equal("Auditorium 2", body.GetProperty("room").GetString());
 
         Assert.Equal(1, service.CreateCalls);
+        Assert.Equal(7, service.LastCreateRequest!.MovieId);
         Assert.Equal(
-            new DateTime(2026, 12, 5, 21, 0, 0),
-            DateTime.Parse(service.LastCreateRequest!.StartTime));
+            CreateScreeningRequestValidator.AuditoriumName,
+            service.LastCreateRequest.Room);
         Assert.Equal(ValidStartTime, DateTime.Parse(service.LastCreateRequest.StartTime));
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData(null)]
-    public async Task CreateScreening_EmptyMovieTitle_Returns400(string? movieTitle)
+    [InlineData(0)]
+    [InlineData(-3)]
+    public async Task CreateScreening_InvalidMovieId_Returns400(long movieId)
     {
         var service = SuccessfulCreateService();
         var controller = CreateController(service);
 
         IActionResult result = await controller.CreateScreening(
-            new CreateScreeningRequestDto(movieTitle!, "2026-12-05T21:00:00", "Sal 2"),
+            new CreateScreeningRequestDto(
+                movieId, "2026-12-05T21:00:00", "Auditorium 2"),
             CancellationToken.None);
 
         ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
         Assert.Equal(400, badRequest.StatusCode);
         Assert.Contains(
-            "movieTitle",
+            "movieId",
             Serialize(badRequest.Value).GetProperty("error").GetString());
         Assert.Equal(0, service.CreateCalls);
     }
 
     [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    [InlineData(null)]
-    public async Task CreateScreening_EmptyRoom_Returns400(string? room)
+    [InlineData("Sal 1")]
+    [InlineData("Sal 2")]
+    [InlineData("Sal 3")]
+    [InlineData("Auditorium 1")]
+    public async Task CreateScreening_AnotherRoom_Returns400(string room)
     {
         var service = SuccessfulCreateService();
         var controller = CreateController(service);
 
         IActionResult result = await controller.CreateScreening(
-            new CreateScreeningRequestDto("Perfect Days", "2026-12-05T21:00:00", room!),
+            new CreateScreeningRequestDto(7, "2026-12-05T21:00:00", room),
             CancellationToken.None);
 
         ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
         Assert.Equal(400, badRequest.StatusCode);
-        Assert.Contains(
-            "room",
-            Serialize(badRequest.Value).GetProperty("error").GetString());
+
+        string error = Serialize(badRequest.Value).GetProperty("error").GetString()!;
+        Assert.Contains("room", error);
+        Assert.Contains("Auditorium 2", error);
         Assert.Equal(0, service.CreateCalls);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    public async Task CreateScreening_WithoutARoom_LetsTheServerAssignAuditorium2(
+        string? room)
+    {
+        var service = SuccessfulCreateService();
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CreateScreening(
+            new CreateScreeningRequestDto(7, "2026-12-05T21:00:00", room),
+            CancellationToken.None);
+
+        Assert.IsType<CreatedResult>(result);
+        Assert.Equal(1, service.CreateCalls);
+        Assert.Equal(string.Empty, service.LastCreateRequest!.Room);
     }
 
     [Fact]
@@ -121,16 +146,15 @@ public class ScreeningsControllerTests
         var controller = CreateController(service);
 
         IActionResult result = await controller.CreateScreening(
-            new CreateScreeningRequestDto(null!, null!, null!),
+            new CreateScreeningRequestDto(0, null!, null),
             CancellationToken.None);
 
         ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
         Assert.Equal(400, badRequest.StatusCode);
 
         string error = Serialize(badRequest.Value).GetProperty("error").GetString()!;
-        Assert.Contains("movieTitle", error);
+        Assert.Contains("movieId", error);
         Assert.Contains("startTime", error);
-        Assert.Contains("room", error);
         Assert.Equal(0, service.CreateCalls);
     }
 
@@ -146,7 +170,7 @@ public class ScreeningsControllerTests
         var controller = CreateController(service);
 
         IActionResult result = await controller.CreateScreening(
-            new CreateScreeningRequestDto("Perfect Days", startTime, "Sal 2"),
+            new CreateScreeningRequestDto(7, startTime, "Auditorium 2"),
             CancellationToken.None);
 
         ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
@@ -164,7 +188,7 @@ public class ScreeningsControllerTests
         {
             CreateHandler = (_, _) => throw RpcError(
                 StatusCode.InvalidArgument,
-                "startTime must be a valid ISO-8601 local date-time.")
+                "Movie with id 99 does not exist in the catalogue.")
         };
         var controller = CreateController(service);
 
@@ -175,7 +199,7 @@ public class ScreeningsControllerTests
         ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
         Assert.Equal(400, badRequest.StatusCode);
         Assert.Equal(
-            "startTime must be a valid ISO-8601 local date-time.",
+            "Movie with id 99 does not exist in the catalogue.",
             Serialize(badRequest.Value).GetProperty("error").GetString());
     }
 
@@ -254,16 +278,18 @@ public class ScreeningsControllerTests
                     new Screening
                     {
                         Id = 1,
+                        MovieId = 1,
                         MovieTitle = "Dune: Part Two",
                         StartTime = "2026-01-10T18:00",
-                        Room = "Sal 1"
+                        Room = "Auditorium 2"
                     },
                     new Screening
                     {
                         Id = 2,
+                        MovieId = 2,
                         MovieTitle = "Oppenheimer",
                         StartTime = "2026-01-10T21:00",
-                        Room = "Sal 3"
+                        Room = "Auditorium 2"
                     }
                 }
             })
@@ -278,8 +304,9 @@ public class ScreeningsControllerTests
 
         JsonElement first = Serialize(body[0]);
         Assert.Equal(1, first.GetProperty("id").GetInt64());
+        Assert.Equal(1, first.GetProperty("movieId").GetInt64());
         Assert.Equal("Dune: Part Two", first.GetProperty("movieTitle").GetString());
-        Assert.Equal("Sal 1", first.GetProperty("room").GetString());
+        Assert.Equal("Auditorium 2", first.GetProperty("room").GetString());
     }
 
     [Fact]

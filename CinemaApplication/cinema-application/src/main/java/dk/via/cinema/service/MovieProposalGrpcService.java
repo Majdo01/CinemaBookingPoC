@@ -1,13 +1,18 @@
 package dk.via.cinema.service;
 
+import dk.via.cinema.entity.MovieProposalEntity;
 import dk.via.cinema.entity.MovieVotingSessionEntity;
+import dk.via.cinema.entity.ScreeningEntity;
+import dk.via.cinema.exception.ConflictException;
 import dk.via.cinema.exception.InvalidRequestException;
+import dk.via.cinema.exception.ResourceNotFoundException;
 import dk.via.cinema.grpc.*;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -18,6 +23,9 @@ public class MovieProposalGrpcService extends MovieProposalServiceGrpc.MovieProp
 
     private static final Logger log =
             LoggerFactory.getLogger(MovieProposalGrpcService.class);
+
+    private static final String ALREADY_PUBLISHED_MESSAGE =
+            "A voting session already exists for this screening.";
 
     private final MovieProposalService movieProposalService;
 
@@ -41,14 +49,16 @@ public class MovieProposalGrpcService extends MovieProposalServiceGrpc.MovieProp
 
                 proposals.add(
                         new MovieProposalService.MovieProposalInput(
-                                proposal.getMovieTitle(),
+                                proposal.getMovieId(),
                                 proposal.getDescription()));
             }
 
-            MovieVotingSessionEntity votingSession =
+            MovieProposalService.PublishedProposals published =
                     movieProposalService.createAndPublishProposals(
                             request.getScreeningId(),
                             proposals);
+
+            MovieVotingSessionEntity votingSession = published.votingSession();
 
             CreateMovieProposalResponse response =
                     CreateMovieProposalResponse.newBuilder()
@@ -56,6 +66,7 @@ public class MovieProposalGrpcService extends MovieProposalServiceGrpc.MovieProp
                             .setMessage("Movie proposals published successfully.")
                             .setVotingSessionId(votingSession.getId())
                             .setStatus(votingSession.getStatus())
+                            .setVotingSession(toProto(published))
                             .build();
 
             responseObserver.onNext(response);
@@ -63,28 +74,75 @@ public class MovieProposalGrpcService extends MovieProposalServiceGrpc.MovieProp
 
         } catch (InvalidRequestException exception) {
 
-            responseObserver.onError(
-                    Status.INVALID_ARGUMENT
-                            .withDescription(exception.getMessage())
-                            .asRuntimeException());
+            fail(responseObserver, Status.INVALID_ARGUMENT, exception.getMessage());
+
+        } catch (ResourceNotFoundException exception) {
+
+            fail(responseObserver, Status.NOT_FOUND, exception.getMessage());
+
+        } catch (ConflictException exception) {
+
+            fail(responseObserver, Status.ALREADY_EXISTS, exception.getMessage());
+
+        } catch (DataIntegrityViolationException exception) {
+
+            // A simultaneous request published this screening between the
+            // existence check and the insert, so the unique constraint on
+            // screening_id rejected the second session.
+            log.warn("Voting session rejected by a database constraint", exception);
+
+            fail(responseObserver, Status.ALREADY_EXISTS, ALREADY_PUBLISHED_MESSAGE);
 
         } catch (DataAccessResourceFailureException exception) {
 
             log.error("Database unavailable", exception);
 
-            responseObserver.onError(
-                    Status.UNAVAILABLE
-                            .withDescription("Database is unavailable.")
-                            .asRuntimeException());
+            fail(responseObserver, Status.UNAVAILABLE, "Database is unavailable.");
 
         } catch (Exception exception) {
 
             log.error("Creating movie proposals failed", exception);
 
-            responseObserver.onError(
-                    Status.INTERNAL
-                            .withDescription("Movie proposals could not be published.")
-                            .asRuntimeException());
+            fail(responseObserver, Status.INTERNAL,
+                    "Movie proposals could not be published.");
         }
+    }
+
+    /** Entity to protobuf mapping, the endpoint's own responsibility. */
+    private static PublishedVotingSession toProto(
+            MovieProposalService.PublishedProposals published) {
+
+        MovieVotingSessionEntity votingSession = published.votingSession();
+        ScreeningEntity screening = votingSession.getScreening();
+
+        PublishedVotingSession.Builder builder = PublishedVotingSession.newBuilder()
+                .setVotingSessionId(votingSession.getId())
+                .setScreeningId(screening.getId())
+                .setStartTime(screening.getStartTime().toString())
+                .setRoom(screening.getRoom())
+                .setStatus(votingSession.getStatus());
+
+        for (MovieProposalEntity proposal : published.proposals()) {
+            Long movieId = proposal.getMovieId();
+
+            builder.addProposals(PublishedMovieProposal.newBuilder()
+                    .setProposalId(proposal.getId() == null ? 0L : proposal.getId())
+                    .setPosition(proposal.getPosition())
+                    .setMovieId(movieId == null ? 0L : movieId)
+                    .setMovieTitle(proposal.getMovieTitle())
+                    .setDescription(proposal.getDescription())
+                    .build());
+        }
+
+        return builder.build();
+    }
+
+    private static void fail(
+            StreamObserver<?> responseObserver,
+            Status status,
+            String description) {
+
+        responseObserver.onError(
+                status.withDescription(description).asRuntimeException());
     }
 }

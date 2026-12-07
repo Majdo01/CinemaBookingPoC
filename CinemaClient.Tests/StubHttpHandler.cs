@@ -11,6 +11,7 @@ internal sealed class StubHttpHandler : HttpMessageHandler
 {
     private readonly List<(HttpMethod Method, string Path, string? Body)> requests = new();
     private string lastReservationResponse = "[]";
+    private string lastEmailReservationResponse = "[]";
 
     public IReadOnlyList<(HttpMethod Method, string Path, string? Body)> Requests =>
         requests;
@@ -18,12 +19,28 @@ internal sealed class StubHttpHandler : HttpMessageHandler
     public int PostCount =>
         requests.Count(request => request.Method == HttpMethod.Post);
 
+    public int DeleteCount =>
+        requests.Count(request => request.Method == HttpMethod.Delete);
+
     /// <summary>Answers for GET .../reservations, consumed one per call.</summary>
     public Queue<string> ReservationResponses { get; } = new();
 
+    /// <summary>
+    /// Answers for GET api/reservations/{email}, consumed one per call.
+    /// </summary>
+    public Queue<string> EmailReservationResponses { get; } = new();
+
     public string ScreeningsJson { get; set; } = "[]";
 
+    public string MoviesJson { get; set; } = "[]";
+
     public Func<HttpRequestMessage, string?, Task<HttpResponseMessage>>? PostHandler
+        { get; set; }
+
+    public Func<HttpRequestMessage, Task<HttpResponseMessage>>? DeleteHandler
+        { get; set; }
+
+    public Func<HttpRequestMessage, Task<HttpResponseMessage>>? EmailHandler
         { get; set; }
 
     protected override async Task<HttpResponseMessage> SendAsync(
@@ -45,6 +62,36 @@ internal sealed class StubHttpHandler : HttpMessageHandler
             }
 
             return await PostHandler(request, body);
+        }
+
+        if (request.Method == HttpMethod.Delete)
+        {
+            if (DeleteHandler is null)
+            {
+                throw new InvalidOperationException("No DELETE handler was configured.");
+            }
+
+            return await DeleteHandler(request);
+        }
+
+        if (path.StartsWith("/api/reservations", StringComparison.Ordinal))
+        {
+            if (EmailHandler is not null)
+            {
+                return await EmailHandler(request);
+            }
+
+            if (EmailReservationResponses.Count > 0)
+            {
+                lastEmailReservationResponse = EmailReservationResponses.Dequeue();
+            }
+
+            return Json(HttpStatusCode.OK, lastEmailReservationResponse);
+        }
+
+        if (path.StartsWith("/api/movies", StringComparison.Ordinal))
+        {
+            return Json(HttpStatusCode.OK, MoviesJson);
         }
 
         if (path.EndsWith("/reservations", StringComparison.Ordinal))

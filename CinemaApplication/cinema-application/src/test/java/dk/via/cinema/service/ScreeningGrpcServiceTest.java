@@ -1,12 +1,18 @@
 package dk.via.cinema.service;
 
+import dk.via.cinema.entity.MovieEntity;
 import dk.via.cinema.entity.ReservationEntity;
 import dk.via.cinema.entity.ScreeningEntity;
+import dk.via.cinema.exception.InvalidRequestException;
+import dk.via.cinema.grpc.CancelReservationRequest;
+import dk.via.cinema.grpc.CancelReservationResponse;
 import dk.via.cinema.grpc.CreateReservationRequest;
 import dk.via.cinema.grpc.CreateReservationResponse;
 import dk.via.cinema.grpc.CreateScreeningRequest;
 import dk.via.cinema.grpc.CreateScreeningResponse;
 import dk.via.cinema.grpc.EmptyRequest;
+import dk.via.cinema.grpc.GetReservationsByEmailRequest;
+import dk.via.cinema.grpc.GetReservationsByEmailResponse;
 import dk.via.cinema.grpc.ReservedSeatsRequest;
 import dk.via.cinema.grpc.ReservedSeatsResponse;
 import dk.via.cinema.grpc.ScreeningList;
@@ -54,6 +60,9 @@ class ScreeningGrpcServiceTest {
   @Mock
   private ReservationRepository reservationRepository;
 
+  @Mock
+  private MovieService movieService;
+
   private ScreeningGrpcService screeningGrpcService;
 
   @BeforeEach
@@ -66,13 +75,15 @@ class ScreeningGrpcServiceTest {
         ZoneOffset.UTC);
 
     screeningGrpcService = new ScreeningGrpcService(
-        new ScreeningService(screeningRepository),
+        new ScreeningService(screeningRepository, movieService),
         new ReservationService(
             screeningRepository, reservationRepository, clock));
   }
 
   @Test
-  void createScreeningPersistsScreeningAndReturnsGeneratedId() {
+  void createScreeningPersistsTheCatalogueMovieAndAuditorium2() {
+    when(movieService.requireMovie(1L))
+        .thenReturn(movie(1L, "Dune: Part Two"));
     when(screeningRepository.save(any(ScreeningEntity.class)))
         .thenAnswer(invocation -> {
           ScreeningEntity entity = invocation.getArgument(0);
@@ -84,7 +95,7 @@ class ScreeningGrpcServiceTest {
         new CapturingObserver<>();
 
     screeningGrpcService.createScreening(
-        request("Dune: Part Two", "2026-12-05T21:00:00", "Sal 2"),
+        request(1L, "2026-12-05T21:00:00", "Auditorium 2"),
         observer);
 
     assertNull(observer.error, "successful creation must not report an error");
@@ -95,22 +106,48 @@ class ScreeningGrpcServiceTest {
     assertTrue(response.getSuccess());
     assertEquals("Screening created successfully.", response.getMessage());
     assertEquals(42L, response.getScreening().getId());
+    assertEquals(1L, response.getScreening().getMovieId());
     assertEquals("Dune: Part Two", response.getScreening().getMovieTitle());
     assertEquals("2026-12-05T21:00", response.getScreening().getStartTime());
-    assertEquals("Sal 2", response.getScreening().getRoom());
+    assertEquals("Auditorium 2", response.getScreening().getRoom());
 
     ArgumentCaptor<ScreeningEntity> captor =
         ArgumentCaptor.forClass(ScreeningEntity.class);
     verify(screeningRepository).save(captor.capture());
 
     ScreeningEntity saved = captor.getValue();
+    assertEquals(1L, saved.getMovieId());
     assertEquals("Dune: Part Two", saved.getMovieTitle());
     assertEquals(LocalDateTime.of(2026, 12, 5, 21, 0), saved.getStartTime());
-    assertEquals("Sal 2", saved.getRoom());
+    assertEquals("Auditorium 2", saved.getRoom());
   }
 
   @Test
-  void createScreeningTrimsValuesBeforePersisting() {
+  void createScreeningDefaultsABlankRoomToAuditorium2() {
+    when(movieService.requireMovie(4L))
+        .thenReturn(movie(4L, "Perfect Days"));
+    when(screeningRepository.save(any(ScreeningEntity.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+
+    CapturingObserver<CreateScreeningResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.createScreening(
+        request(4L, " 2026-12-05T21:00:00 ", "   "),
+        observer);
+
+    ArgumentCaptor<ScreeningEntity> captor =
+        ArgumentCaptor.forClass(ScreeningEntity.class);
+    verify(screeningRepository).save(captor.capture());
+
+    assertEquals("Perfect Days", captor.getValue().getMovieTitle());
+    assertEquals("Auditorium 2", captor.getValue().getRoom());
+  }
+
+  @Test
+  void createScreeningAcceptsTheAuditoriumNameInAnyCase() {
+    when(movieService.requireMovie(4L))
+        .thenReturn(movie(4L, "Perfect Days"));
     when(screeningRepository.save(any(ScreeningEntity.class)))
         .thenAnswer(invocation -> {
           ScreeningEntity entity = invocation.getArgument(0);
@@ -122,7 +159,7 @@ class ScreeningGrpcServiceTest {
         new CapturingObserver<>();
 
     screeningGrpcService.createScreening(
-        request("  Perfect Days  ", "2026-12-05T21:00:00", "  Sal 1 "),
+        request(4L, "2026-12-05T21:00:00", "  auditorium 2 "),
         observer);
 
     ArgumentCaptor<ScreeningEntity> captor =
@@ -130,16 +167,19 @@ class ScreeningGrpcServiceTest {
     verify(screeningRepository).save(captor.capture());
 
     assertEquals("Perfect Days", captor.getValue().getMovieTitle());
-    assertEquals("Sal 1", captor.getValue().getRoom());
+    assertEquals("Auditorium 2", captor.getValue().getRoom());
   }
 
   @Test
   void createScreeningWithMalformedStartTimeReportsInvalidArgument() {
+    when(movieService.requireMovie(4L))
+        .thenReturn(movie(4L, "Perfect Days"));
+
     CapturingObserver<CreateScreeningResponse> observer =
         new CapturingObserver<>();
 
     screeningGrpcService.createScreening(
-        request("Perfect Days", "tomorrow evening", "Sal 2"),
+        request(4L, "tomorrow evening", "Auditorium 2"),
         observer);
 
     assertTrue(observer.values.isEmpty(), "a rejected request must not produce a response");
@@ -151,42 +191,72 @@ class ScreeningGrpcServiceTest {
   }
 
   @Test
-  void createScreeningWithEmptyMovieTitleReportsInvalidArgument() {
+  void createScreeningWithoutACatalogueMovieReportsInvalidArgument() {
+    when(movieService.requireMovie(0L)).thenThrow(new InvalidRequestException(
+        "A movie from the catalogue must be selected."));
+
     CapturingObserver<CreateScreeningResponse> observer =
         new CapturingObserver<>();
 
     screeningGrpcService.createScreening(
-        request("   ", "2026-12-05T21:00:00", "Sal 2"),
+        request(0L, "2026-12-05T21:00:00", "Auditorium 2"),
         observer);
 
     assertEquals(Status.Code.INVALID_ARGUMENT, observer.status().getStatus().getCode());
-    assertTrue(observer.status().getStatus().getDescription().contains("movieTitle"));
+    assertTrue(observer.status().getStatus().getDescription()
+        .contains("catalogue"));
 
     verifyNoInteractions(screeningRepository);
   }
 
   @Test
-  void createScreeningWithEmptyRoomReportsInvalidArgument() {
+  void createScreeningWithAnUnknownMovieReportsInvalidArgument() {
+    when(movieService.requireMovie(99L)).thenThrow(new InvalidRequestException(
+        "Movie with id 99 does not exist in the catalogue."));
+
     CapturingObserver<CreateScreeningResponse> observer =
         new CapturingObserver<>();
 
     screeningGrpcService.createScreening(
-        request("Perfect Days", "2026-12-05T21:00:00", "  "),
+        request(99L, "2026-12-05T21:00:00", "Auditorium 2"),
+        observer);
+
+    assertEquals(Status.Code.INVALID_ARGUMENT, observer.status().getStatus().getCode());
+    assertTrue(observer.status().getStatus().getDescription().contains("99"));
+
+    verifyNoInteractions(screeningRepository);
+  }
+
+  @Test
+  void createScreeningInAnotherRoomReportsInvalidArgument() {
+    when(movieService.requireMovie(4L))
+        .thenReturn(movie(4L, "Perfect Days"));
+
+    CapturingObserver<CreateScreeningResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.createScreening(
+        request(4L, "2026-12-05T21:00:00", "Sal 1"),
         observer);
 
     assertEquals(Status.Code.INVALID_ARGUMENT, observer.status().getStatus().getCode());
     assertTrue(observer.status().getStatus().getDescription().contains("room"));
+    assertTrue(observer.status().getStatus().getDescription()
+        .contains("Auditorium 2"));
 
     verifyNoInteractions(screeningRepository);
   }
 
   @Test
   void createScreeningWithEmptyStartTimeReportsInvalidArgument() {
+    when(movieService.requireMovie(4L))
+        .thenReturn(movie(4L, "Perfect Days"));
+
     CapturingObserver<CreateScreeningResponse> observer =
         new CapturingObserver<>();
 
     screeningGrpcService.createScreening(
-        request("Perfect Days", "", "Sal 2"),
+        request(4L, "", "Auditorium 2"),
         observer);
 
     assertEquals(Status.Code.INVALID_ARGUMENT, observer.status().getStatus().getCode());
@@ -196,11 +266,14 @@ class ScreeningGrpcServiceTest {
 
   @Test
   void createScreeningWithStartTimeWithOffsetReportsInvalidArgument() {
+    when(movieService.requireMovie(4L))
+        .thenReturn(movie(4L, "Perfect Days"));
+
     CapturingObserver<CreateScreeningResponse> observer =
         new CapturingObserver<>();
 
     screeningGrpcService.createScreening(
-        request("Perfect Days", "2026-12-05T21:00:00Z", "Sal 2"),
+        request(4L, "2026-12-05T21:00:00Z", "Auditorium 2"),
         observer);
 
     assertEquals(Status.Code.INVALID_ARGUMENT, observer.status().getStatus().getCode());
@@ -210,6 +283,8 @@ class ScreeningGrpcServiceTest {
 
   @Test
   void createScreeningReportsInternalErrorWhenRepositoryFails() {
+    when(movieService.requireMovie(4L))
+        .thenReturn(movie(4L, "Perfect Days"));
     when(screeningRepository.save(any(ScreeningEntity.class)))
         .thenThrow(new DataAccessResourceFailureException(
             "connection refused by database server"));
@@ -218,7 +293,7 @@ class ScreeningGrpcServiceTest {
         new CapturingObserver<>();
 
     screeningGrpcService.createScreening(
-        request("Perfect Days", "2026-12-05T21:00:00", "Sal 2"),
+        request(4L, "2026-12-05T21:00:00", "Auditorium 2"),
         observer);
 
     StatusRuntimeException error = observer.status();
@@ -738,6 +813,243 @@ class ScreeningGrpcServiceTest {
     verifyNoInteractions(reservationRepository);
   }
 
+  @Test
+  void getReservationsByEmailReturnsTheReservationAndItsScreening() {
+    ScreeningEntity screening = entity(10L, "Dune: Part Two",
+        LocalDateTime.of(2026, 12, 5, 21, 0), "Sal 2");
+
+    when(reservationRepository.findByStudentEmailOrderByIdAsc("ada@via.dk"))
+        .thenReturn(List.of(reservation(5L, screening, "A5")));
+
+    CapturingObserver<GetReservationsByEmailResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.getReservationsByEmail(
+        GetReservationsByEmailRequest.newBuilder()
+            .setStudentEmail("  Ada@VIA.dk ")
+            .build(),
+        observer);
+
+    assertNull(observer.error);
+    assertTrue(observer.completed);
+    assertEquals(1, observer.values.size());
+
+    GetReservationsByEmailResponse response = observer.values.get(0);
+    assertEquals(1, response.getReservationsCount());
+
+    assertEquals(5L, response.getReservations(0).getReservation().getId());
+    assertEquals("A5", response.getReservations(0).getReservation().getSeatNumber());
+    assertEquals("ada@via.dk",
+        response.getReservations(0).getReservation().getStudentEmail());
+
+    assertEquals("Dune: Part Two",
+        response.getReservations(0).getScreening().getMovieTitle());
+    assertEquals("2026-12-05T21:00",
+        response.getReservations(0).getScreening().getStartTime());
+    assertEquals("Sal 2", response.getReservations(0).getScreening().getRoom());
+
+    // The address is normalised before it reaches the repository, so a student
+    // finds reservations typed with different casing.
+    verify(reservationRepository)
+        .findByStudentEmailOrderByIdAsc("ada@via.dk");
+  }
+
+  @Test
+  void getReservationsByEmailReturnsAnEmptyListForAStudentWithoutReservations() {
+    when(reservationRepository.findByStudentEmailOrderByIdAsc("grace@via.dk"))
+        .thenReturn(List.of());
+
+    CapturingObserver<GetReservationsByEmailResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.getReservationsByEmail(
+        GetReservationsByEmailRequest.newBuilder()
+            .setStudentEmail("grace@via.dk")
+            .build(),
+        observer);
+
+    assertNull(observer.error);
+    assertTrue(observer.completed);
+    assertEquals(0, observer.values.get(0).getReservationsCount());
+  }
+
+  @Test
+  void getReservationsByEmailWithAnInvalidEmailReportsInvalidArgument() {
+    CapturingObserver<GetReservationsByEmailResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.getReservationsByEmail(
+        GetReservationsByEmailRequest.newBuilder()
+            .setStudentEmail("ada@via")
+            .build(),
+        observer);
+
+    assertEquals(Status.Code.INVALID_ARGUMENT,
+        observer.status().getStatus().getCode());
+    assertTrue(observer.status().getStatus().getDescription()
+        .contains("Student email"));
+
+    verifyNoInteractions(reservationRepository);
+  }
+
+  @Test
+  void getReservationsByEmailReportsInternalErrorWhenRepositoryFails() {
+    when(reservationRepository.findByStudentEmailOrderByIdAsc("ada@via.dk"))
+        .thenThrow(new DataAccessResourceFailureException(
+            "connection refused by database server"));
+
+    CapturingObserver<GetReservationsByEmailResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.getReservationsByEmail(
+        GetReservationsByEmailRequest.newBuilder()
+            .setStudentEmail("ada@via.dk")
+            .build(),
+        observer);
+
+    StatusRuntimeException error = observer.status();
+    assertEquals(Status.Code.INTERNAL, error.getStatus().getCode());
+    assertFalse(error.getStatus().getDescription().contains("connection refused"));
+    assertFalse(observer.completed);
+  }
+
+  @Test
+  void cancelReservationDeletesTheReservationAndReportsSuccess() {
+    when(reservationRepository.removeByIdAndStudentEmail(5L, "ada@via.dk"))
+        .thenReturn(1);
+
+    CapturingObserver<CancelReservationResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.cancelReservation(
+        cancelRequest(5L, "  Ada@VIA.dk "), observer);
+
+    assertNull(observer.error, "a successful cancellation must not report an error");
+    assertTrue(observer.completed);
+    assertEquals(1, observer.values.size());
+
+    CancelReservationResponse response = observer.values.get(0);
+    assertTrue(response.getSuccess());
+    assertEquals("Reservation cancelled successfully.", response.getMessage());
+
+    verify(reservationRepository)
+        .removeByIdAndStudentEmail(5L, "ada@via.dk");
+  }
+
+  @Test
+  void cancelReservationForAReservationThatDoesNotExistReportsNotFound() {
+    when(reservationRepository.removeByIdAndStudentEmail(99L, "ada@via.dk"))
+        .thenReturn(0);
+
+    CapturingObserver<CancelReservationResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.cancelReservation(
+        cancelRequest(99L, "ada@via.dk"), observer);
+
+    StatusRuntimeException error = observer.status();
+    assertEquals(Status.Code.NOT_FOUND, error.getStatus().getCode());
+    assertEquals(ReservationService.RESERVATION_NOT_FOUND_MESSAGE,
+        error.getStatus().getDescription());
+
+    assertTrue(observer.values.isEmpty());
+    assertFalse(observer.completed);
+  }
+
+  @Test
+  void cancelReservationOfAnotherStudentReportsNotFoundAndDeletesNothing() {
+    // Reservation 5 belongs to Ada; Grace may not cancel it.
+    when(reservationRepository.removeByIdAndStudentEmail(5L, "grace@via.dk"))
+        .thenReturn(0);
+
+    CapturingObserver<CancelReservationResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.cancelReservation(
+        cancelRequest(5L, "grace@via.dk"), observer);
+
+    assertEquals(Status.Code.NOT_FOUND,
+        observer.status().getStatus().getCode());
+
+    // The delete is scoped to Grace's address, so Ada's row is untouched.
+    verify(reservationRepository)
+        .removeByIdAndStudentEmail(5L, "grace@via.dk");
+    verify(reservationRepository, never())
+        .removeByIdAndStudentEmail(5L, "ada@via.dk");
+  }
+
+  @Test
+  void cancelReservationWithAnInvalidReservationIdReportsInvalidArgument() {
+    CapturingObserver<CancelReservationResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.cancelReservation(
+        cancelRequest(0L, "ada@via.dk"), observer);
+
+    assertEquals(Status.Code.INVALID_ARGUMENT,
+        observer.status().getStatus().getCode());
+
+    verifyNoInteractions(reservationRepository);
+  }
+
+  @Test
+  void cancelReservationWithAnInvalidEmailReportsInvalidArgument() {
+    CapturingObserver<CancelReservationResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.cancelReservation(
+        cancelRequest(5L, "ada@via"), observer);
+
+    assertEquals(Status.Code.INVALID_ARGUMENT,
+        observer.status().getStatus().getCode());
+
+    verifyNoInteractions(reservationRepository);
+  }
+
+  @Test
+  void cancelReservationReportsUnavailableWhenTheDatabaseIsDown() {
+    when(reservationRepository.removeByIdAndStudentEmail(5L, "ada@via.dk"))
+        .thenThrow(new DataAccessResourceFailureException(
+            "connection refused by database server"));
+
+    CapturingObserver<CancelReservationResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.cancelReservation(
+        cancelRequest(5L, "ada@via.dk"), observer);
+
+    StatusRuntimeException error = observer.status();
+    assertEquals(Status.Code.UNAVAILABLE, error.getStatus().getCode());
+    assertFalse(error.getStatus().getDescription().contains("connection refused"));
+  }
+
+  @Test
+  void cancelReservationReportsInternalErrorForAnUnexpectedFailure() {
+    when(reservationRepository.removeByIdAndStudentEmail(5L, "ada@via.dk"))
+        .thenThrow(new IllegalStateException("unexpected failure"));
+
+    CapturingObserver<CancelReservationResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.cancelReservation(
+        cancelRequest(5L, "ada@via.dk"), observer);
+
+    StatusRuntimeException error = observer.status();
+    assertEquals(Status.Code.INTERNAL, error.getStatus().getCode());
+    assertEquals("The reservation could not be cancelled",
+        error.getStatus().getDescription());
+    assertFalse(error.getStatus().getDescription().contains("unexpected failure"));
+  }
+
+  private static CancelReservationRequest cancelRequest(
+      long reservationId,
+      String studentEmail) {
+    return CancelReservationRequest.newBuilder()
+        .setReservationId(reservationId)
+        .setStudentEmail(studentEmail)
+        .build();
+  }
+
   private static CreateReservationRequest reservationRequest(
       long screeningId,
       String seatNumber) {
@@ -776,14 +1088,20 @@ class ScreeningGrpcServiceTest {
   }
 
   private static CreateScreeningRequest request(
-      String movieTitle,
+      long movieId,
       String startTime,
       String room) {
     return CreateScreeningRequest.newBuilder()
-        .setMovieTitle(movieTitle)
+        .setMovieId(movieId)
         .setStartTime(startTime)
         .setRoom(room)
         .build();
+  }
+
+  private static MovieEntity movie(long id, String title) {
+    MovieEntity movie = new MovieEntity(title);
+    ReflectionTestUtils.setField(movie, "id", id);
+    return movie;
   }
 
   private static ScreeningEntity entity(

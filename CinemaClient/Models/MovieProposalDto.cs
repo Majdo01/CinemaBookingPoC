@@ -7,6 +7,9 @@ public sealed class MovieProposalDto
     [JsonPropertyName("id")]
     public long Id { get; set; }
     
+    [JsonPropertyName("movieId")]
+    public long MovieId { get; set; }
+    
     [JsonPropertyName("movieTitle")]
     public string MovieTitle { get; set; } = string.Empty;
     

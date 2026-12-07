@@ -1,6 +1,7 @@
-@page "/admin/screenings/create"
+﻿@page "/admin/screenings/create"
 @namespace CinemaClient.Components.Pages.Admin
 @rendermode InteractiveServer
+@using CinemaClient.Models
 @inject IHttpClientFactory HttpClientFactory
 
 <PageTitle>Create Screening</PageTitle>
@@ -38,19 +39,31 @@
     <div class="alert alert-danger">@errorMessage</div>
 }
 
+@if (!string.IsNullOrEmpty(moviesError))
+{
+    <div class="alert alert-danger" role="alert">
+        @moviesError
+        <button class="btn btn-secondary btn-sm ms-2" @onclick="LoadMovies">
+            Try again
+        </button>
+    </div>
+}
+
 <EditForm Model="model" OnValidSubmit="SubmitAsync" FormName="createScreening">
     <DataAnnotationsValidator />
 
     <div class="mb-3">
         <label class="form-label" for="movie">Movie</label>
-        <InputSelect id="movie" @bind-Value="model.MovieTitle" class="form-select">
+        <InputSelect id="movie" @bind-Value="model.MovieId"
+                     class="form-select" disabled="@isLoadingMovies">
             <option value="">-- select a movie --</option>
-            @foreach (string movie in movies)
+            @foreach (MovieDto movie in movies)
             {
-                <option value="@movie">@movie</option>
+                <option value="@movie.Id">@movie.Title</option>
             }
         </InputSelect>
-        <ValidationMessage For="() => model.MovieTitle" />
+        <ValidationMessage For="() => model.MovieId" />
+        <div class="form-text">The movies come from the cinema's movie catalogue.</div>
     </div>
 
     <div class="mb-3">
@@ -132,14 +145,6 @@ else
 
 @code {
 
-    private static readonly string[] movies =
-    {
-        "Dune: Part Two",
-        "Oppenheimer",
-        "The Grand Budapest Hotel",
-        "Perfect Days"
-    };
-
     private const string AuditoriumName = "Auditorium 2";
     private static readonly string[] times = { "10:00", "13:00", "16:00", "18:30", "21:00" };
 
@@ -147,6 +152,10 @@ else
     private bool isSubmitting;
     private string? successMessage;
     private string? errorMessage;
+
+    private List<MovieDto> movies = new();
+    private bool isLoadingMovies = true;
+    private string? moviesError;
 
     private CreatedScreening? createdScreening;
 
@@ -173,7 +182,36 @@ else
     
     protected override async Task OnInitializedAsync()
     {
-        await LoadScreenings();
+        await Task.WhenAll(LoadMovies(), LoadScreenings());
+    }
+
+    private async Task LoadMovies()
+    {
+        isLoadingMovies = true;
+        moviesError = null;
+
+        try
+        {
+            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+
+            movies = await client.GetFromJsonAsync<List<MovieDto>>("api/movies")
+                     ?? new List<MovieDto>();
+
+            if (movies.Count == 0)
+            {
+                moviesError = "The movie catalogue is empty, so no screening can be created yet.";
+            }
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            movies = new List<MovieDto>();
+            moviesError = "The movie catalogue could not be loaded.";
+        }
+        finally
+        {
+            isLoadingMovies = false;
+        }
     }
 
     private async Task LoadScreenings()
@@ -217,6 +255,12 @@ else
 
         try
         {
+            if (model.MovieId is not { } movieId || movies.All(movie => movie.Id != movieId))
+            {
+                errorMessage = "Please choose a movie from the catalogue.";
+                return;
+            }
+
             DateTime startTime = model.Date!.Value.Date.Add(TimeSpan.Parse(model.Time!));
 
             ScreeningDto? conflict = screenings.FirstOrDefault(s =>
@@ -232,11 +276,12 @@ else
                 return;
             }
 
+            // The room is not sent: the API and the Java service both assign
+            // Auditorium 2, the cinema's only screening room.
             var payload = new
             {
-                movieTitle = model.MovieTitle,
-                startTime = startTime.ToString("s"),
-                room = AuditoriumName
+                movieId,
+                startTime = startTime.ToString("s")
             };
 
             HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
@@ -297,5 +342,10 @@ else
 
     public sealed record ApiProblem(string? Error, string? Detail);
 
-    public sealed record CreatedScreening(long Id, string MovieTitle, string StartTime, string Room);
+    public sealed record CreatedScreening(
+        long Id,
+        long MovieId,
+        string MovieTitle,
+        string StartTime,
+        string Room);
 }

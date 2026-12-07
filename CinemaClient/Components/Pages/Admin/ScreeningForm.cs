@@ -5,7 +5,7 @@ namespace CinemaClient.Components.Pages.Admin;
 public class ScreeningForm : IValidatableObject
 {
     [Required(ErrorMessage = "Please choose a movie.")]
-    public string? MovieTitle { get; set; }
+    public long? MovieId { get; set; }
 
     [Required(ErrorMessage = "Please choose a date.")]
     public DateTime? Date { get; set; }

@@ -6,5 +6,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 
 public interface MovieProposalRepository extends JpaRepository<MovieProposalEntity, Long> {
-    List<MovieProposalEntity> findByVotingSession_Id(Long votingSessionId);
+    List<MovieProposalEntity> findByVotingSession_IdOrderByPositionAsc(Long votingSessionId);
 }

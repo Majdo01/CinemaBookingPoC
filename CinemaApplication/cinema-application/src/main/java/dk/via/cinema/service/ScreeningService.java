@@ -1,5 +1,6 @@
 package dk.via.cinema.service;
 
+import dk.via.cinema.entity.MovieEntity;
 import dk.via.cinema.entity.ScreeningEntity;
 import dk.via.cinema.exception.InvalidRequestException;
 import dk.via.cinema.repository.ScreeningRepository;
@@ -20,14 +21,21 @@ import java.util.List;
 @Service
 public class ScreeningService {
 
+  /** The cinema has exactly one screening room. */
+  public static final String AUDITORIUM_NAME = "Auditorium 2";
+
   static final String START_TIME_FORMAT_MESSAGE =
       "startTime must be a valid ISO-8601 local date-time, "
           + "for example 2026-12-05T21:00:00.";
 
   private final ScreeningRepository screeningRepository;
+  private final MovieService movieService;
 
-  public ScreeningService(ScreeningRepository screeningRepository) {
+  public ScreeningService(
+      ScreeningRepository screeningRepository,
+      MovieService movieService) {
     this.screeningRepository = screeningRepository;
+    this.movieService = movieService;
   }
 
   public List<ScreeningEntity> listScreenings() {
@@ -37,26 +45,31 @@ public class ScreeningService {
   /**
    * Validates and persists a new screening.
    *
+   * <p>The movie must come from the catalogue and the room is always
+   * {@link #AUDITORIUM_NAME}: the cinema has no second room, so a request for
+   * another room is rejected instead of silently ignored.</p>
+   *
    * @return the saved screening, with the id the database generated
-   * @throws InvalidRequestException when a field is empty or the start time
-   *                                 is not an ISO-8601 local date-time
+   * @throws InvalidRequestException when the movie is not in the catalogue,
+   *                                 another room was requested, or the start
+   *                                 time is not an ISO-8601 local date-time
    */
   public ScreeningEntity createScreening(
-      String rawMovieTitle,
+      Long movieId,
       String rawStartTime,
       String rawRoom) {
 
-    String movieTitle = rawMovieTitle.trim();
-    String room = rawRoom.trim();
-    String startTimeValue = rawStartTime.trim();
+    MovieEntity movie = movieService.requireMovie(movieId);
 
-    if (movieTitle.isEmpty()) {
-      throw new InvalidRequestException("movieTitle must not be empty.");
+    String requestedRoom = rawRoom == null ? "" : rawRoom.trim();
+
+    if (!requestedRoom.isEmpty()
+        && !requestedRoom.equalsIgnoreCase(AUDITORIUM_NAME)) {
+      throw new InvalidRequestException(
+          "The cinema has only one screening room: " + AUDITORIUM_NAME + ".");
     }
 
-    if (room.isEmpty()) {
-      throw new InvalidRequestException("room must not be empty.");
-    }
+    String startTimeValue = rawStartTime == null ? "" : rawStartTime.trim();
 
     if (startTimeValue.isEmpty()) {
       throw new InvalidRequestException(START_TIME_FORMAT_MESSAGE);
@@ -73,6 +86,6 @@ public class ScreeningService {
     }
 
     return screeningRepository.save(
-        new ScreeningEntity(movieTitle, startTime, room));
+        new ScreeningEntity(movie, startTime, AUDITORIUM_NAME));
   }
 }

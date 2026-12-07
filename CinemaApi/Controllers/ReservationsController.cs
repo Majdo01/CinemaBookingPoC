@@ -77,7 +77,9 @@ public class ReservationsController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(email))
         {
-            return BadRequest("Email is required.");
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                "Email is required.");
         }
 
         try
@@ -203,7 +205,9 @@ public class ReservationsController : ControllerBase
             {
                 return GrpcErrorHandler.Error(
                     StatusCodes.Status400BadRequest,
-                    response.Message);
+                    string.IsNullOrWhiteSpace(response.Message)
+                        ? "The reservation could not be cancelled."
+                        : response.Message);
             }
 
             return Ok(new

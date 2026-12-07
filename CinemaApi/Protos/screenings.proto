@@ -10,11 +10,21 @@ option csharp_namespace = "Cinema.Grpc";
 message EmptyRequest {
 }
 
+message Movie {
+  int64 id = 1;
+  string title = 2;
+}
+
+message MovieList {
+  repeated Movie movies = 1;
+}
+
 message Screening {
   int64 id = 1;
   string movie_title = 2;
   string start_time = 3;
   string room = 4;
+  int64 movie_id = 5;
 }
 
 message ScreeningList {
@@ -22,9 +32,12 @@ message ScreeningList {
 }
 
 message CreateScreeningRequest {
+  // Field 1 (movie_title) is kept for wire compatibility with older callers.
+  // It is ignored: a screening always references a movie from the catalogue.
   string movie_title = 1;
   string start_time = 2;
   string room = 3;
+  int64 movie_id = 4;
 }
 
 message CreateScreeningResponse {
@@ -92,8 +105,11 @@ message GetReservationsByEmailResponse {
 }
 
 message MovieProposal{
+  // Field 1 (movie_title) is kept for wire compatibility with older callers.
+  // It is ignored: a proposal references a movie from the catalogue.
   string movie_title = 1;
   string description = 2;
+  int64 movie_id = 3;
 }
 
 message CreateMovieProposalRequest{
@@ -106,6 +122,27 @@ message CreateMovieProposalResponse{
   string message = 2;
   int64 voting_session_id =3;
   string status =4;
+  PublishedVotingSession voting_session = 5;
+}
+
+// One stored proposal in its publication order (1, 2, 3).
+message PublishedMovieProposal{
+  int64 proposal_id = 1;
+  int32 position = 2;
+  string movie_title = 3;
+  string description = 4;
+  int64 movie_id = 5;
+}
+
+// A voting session together with the screening it belongs to and the
+// proposals it contains.
+message PublishedVotingSession{
+  int64 voting_session_id = 1;
+  int64 screening_id = 2;
+  string start_time = 3;
+  string room = 4;
+  string status = 5;
+  repeated PublishedMovieProposal proposals = 6;
 }
 
 message VotingResult {
@@ -114,6 +151,7 @@ message VotingResult {
   string movie_title = 3;
   string description = 4;
   int64 vote_count = 5;
+  int64 movie_id = 6;
 }
 
 message GetOpenMovieProposalsRequest {
@@ -153,6 +191,10 @@ service ScreeningService {
 
 service MovieProposalService{
   rpc CreateMovieProposals(CreateMovieProposalRequest) returns (CreateMovieProposalResponse);
+}
+
+service MovieCatalogueService {
+  rpc ListMovies(EmptyRequest) returns (MovieList);
 }
 
 service MovieVoteService {

@@ -27,13 +27,15 @@ public class GrpcServerConfig {
   public Server grpcServer(
       ScreeningGrpcService screeningGrpcService,
       MovieProposalGrpcService movieProposalGrpcService,
-      MovieVoteGrpcService movieVoteGrpcService) throws IOException {
+      MovieVoteGrpcService movieVoteGrpcService,
+      MovieCatalogueGrpcService movieCatalogueGrpcService) throws IOException {
 
     Server server = ServerBuilder
         .forPort(port)
         .addService(screeningGrpcService)
             .addService(movieProposalGrpcService)
             .addService(movieVoteGrpcService)
+            .addService(movieCatalogueGrpcService)
         .build();
 
     server.start();

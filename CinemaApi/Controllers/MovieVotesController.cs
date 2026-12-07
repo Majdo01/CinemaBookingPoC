@@ -46,6 +46,7 @@ public class MovieVotesController : ControllerBase
                 new VotingResultDto(
                     proposal.ProposalId,
                     proposal.VotingSessionId,
+                    proposal.MovieId,
                     proposal.MovieTitle,
                     proposal.Description,
                     proposal.VoteCount));
@@ -96,6 +97,7 @@ public class MovieVotesController : ControllerBase
                 new VotingResultDto(
                     proposal.ProposalId,
                     proposal.VotingSessionId,
+                    proposal.MovieId,
                     proposal.MovieTitle,
                     proposal.Description,
                     proposal.VoteCount));
@@ -140,6 +142,7 @@ public class MovieVotesController : ControllerBase
                 new VotingResultDto(
                     proposal.ProposalId,
                     proposal.VotingSessionId,
+                    proposal.MovieId,
                     proposal.MovieTitle,
                     proposal.Description,
                     proposal.VoteCount));

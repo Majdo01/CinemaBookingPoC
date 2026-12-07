@@ -37,6 +37,7 @@ public class MovieVoteGrpcService extends MovieVoteServiceGrpc.MovieVoteServiceI
         return VotingResult.newBuilder()
                 .setProposalId(result.proposalId())
                 .setVotingSessionId(result.votingSessionId())
+                .setMovieId(result.movieId() == null ? 0L : result.movieId())
                 .setMovieTitle(result.movieTitle())
                 .setDescription(result.description())
                 .setVoteCount(result.voteCount())

@@ -5,7 +5,11 @@ namespace CinemaClient.Components.Pages.Admin;
 public class CreateProposalsForm : IValidatableObject
 {
     public const int MaxProposals = 3;
-    
+
+    // The database column and the API both limit a description to 255
+    // characters, so the page rejects an overlong value before sending it.
+    public const int MaxTextLength = 255;
+
     [Required(ErrorMessage = "Please choose the screening date and time for the voting session.")]
     public long? ScreeningId { get; set; }
     
@@ -18,28 +22,49 @@ public class CreateProposalsForm : IValidatableObject
     
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (Proposals.Count > MaxProposals)
+        if (Proposals.Count != MaxProposals)
         {
             yield return new ValidationResult(
-                "A voting session can contain a maximum of three movie proposals. Please remove a proposal before publishing.",
+                "Exactly three movie proposals are required.",
                 new[] { nameof(Proposals) });
         }
+
+        var selectedMovieIds = new HashSet<long>();
+        bool duplicateReported = false;
 
         for (int index = 0; index < Proposals.Count; index++)
         {
             MovieProposalInput proposal = Proposals[index];
 
-            if (string.IsNullOrWhiteSpace(proposal.MovieTitle))
+            if (proposal.MovieId is not { } movieId || movieId <= 0)
             {
                 yield return new ValidationResult(
-                    $"Proposal {index + 1}: the movie title is required.",
+                    $"Proposal {index + 1}: choose a movie from the catalogue.",
                     new[] { nameof(Proposals) });
             }
+            else if (!selectedMovieIds.Add(movieId) && !duplicateReported)
+            {
+                yield return new ValidationResult(
+                    "Each voting session must propose three different movies.",
+                    new[] { nameof(Proposals) });
+                duplicateReported = true;
+            }
 
-            if (string.IsNullOrWhiteSpace(proposal.Description))
+            // The value that is sent is trimmed, so the check uses the trimmed
+            // value as well.
+            string description = proposal.Description?.Trim() ?? string.Empty;
+
+            if (description.Length == 0)
             {
                 yield return new ValidationResult(
                     $"Proposal {index + 1}: the description is required.",
+                    new[] { nameof(Proposals) });
+            }
+
+            if (description.Length > MaxTextLength)
+            {
+                yield return new ValidationResult(
+                    $"Proposal {index + 1}: the description cannot exceed {MaxTextLength} characters.",
                     new[] { nameof(Proposals) });
             }
         }
@@ -48,7 +73,8 @@ public class CreateProposalsForm : IValidatableObject
 
 public class MovieProposalInput
 {
-    public string? MovieTitle { get; set; }
+    /// <summary>The catalogue movie that is proposed.</summary>
+    public long? MovieId { get; set; }
 
     public string? Description { get; set; }
 }

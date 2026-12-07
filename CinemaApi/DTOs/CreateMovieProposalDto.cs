@@ -1,5 +1,5 @@
 namespace CinemaApi.DTOs;
 
 public sealed record CreateMovieProposalDto(
-    string MovieTitle,
-    string Description);
+    long MovieId,
+    string? Description);

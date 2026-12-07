@@ -416,4 +416,327 @@ public class ReservationsControllerTests
         Assert.Equal(400, badRequest.StatusCode);
         Assert.Equal(0, service.GetCalls);
     }
+
+    [Fact]
+    public void EmailLookupAndCancellationRoutesMatchTheDocumentedApi()
+    {
+        // The Blazor cancellation page calls exactly these two routes.
+        MethodInfo byEmail = typeof(ReservationsController)
+            .GetMethod(nameof(ReservationsController.GetReservationsByEmail))!;
+        MethodInfo cancel = typeof(ReservationsController)
+            .GetMethod(nameof(ReservationsController.CancelReservation))!;
+
+        Assert.Equal(
+            "~/api/reservations/{email}",
+            byEmail.GetCustomAttribute<HttpGetAttribute>()!.Template);
+        Assert.Equal(
+            "~/api/reservations/{reservationId:long}",
+            cancel.GetCustomAttribute<HttpDeleteAttribute>()!.Template);
+    }
+
+    [Fact]
+    public async Task GetReservationsByEmail_ReturnsTheReservationsWithScreeningDetails()
+    {
+        var service = new FakeReservationService
+        {
+            GetByEmailHandler = (_, _) => Task.FromResult(
+                EmailReservationsResponse())
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.GetReservationsByEmail(
+            "  ADA@VIA.dk ",
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        List<object> body = Assert
+            .IsAssignableFrom<IEnumerable<object>>(ok.Value)
+            .ToList();
+        Assert.Single(body);
+
+        JsonElement reservation = Serialize(body[0]);
+        Assert.Equal(5, reservation.GetProperty("id").GetInt64());
+        Assert.Equal(10, reservation.GetProperty("screeningId").GetInt64());
+        Assert.Equal("A5", reservation.GetProperty("seatNumber").GetString());
+        Assert.Equal("Ada", reservation.GetProperty("firstName").GetString());
+        Assert.Equal("Lovelace", reservation.GetProperty("lastName").GetString());
+        Assert.Equal("ada@via.dk", reservation.GetProperty("studentEmail").GetString());
+
+        // Everything the cancellation page shows about the screening.
+        Assert.Equal(
+            "Dune: Part Two",
+            reservation.GetProperty("movieTitle").GetString());
+        Assert.Equal(
+            "2026-12-05T21:00:00",
+            reservation.GetProperty("startTime").GetString());
+        Assert.Equal("Sal 2", reservation.GetProperty("room").GetString());
+
+        Assert.Equal(1, service.GetByEmailCalls);
+        Assert.Equal(
+            "ada@via.dk",
+            service.LastGetByEmailRequest!.StudentEmail);
+        Assert.Equal(0, service.CancelCalls);
+    }
+
+    [Fact]
+    public async Task GetReservationsByEmail_StudentWithoutReservations_ReturnsAnEmptyList()
+    {
+        var service = new FakeReservationService
+        {
+            GetByEmailHandler = (_, _) => Task.FromResult(
+                new GetReservationsByEmailResponse())
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.GetReservationsByEmail(
+            "grace@via.dk",
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        Assert.Empty(Assert.IsAssignableFrom<IEnumerable<object>>(ok.Value));
+    }
+
+    [Fact]
+    public async Task GetReservationsByEmail_MissingEmail_Returns400WithAnErrorBody()
+    {
+        var service = new FakeReservationService();
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.GetReservationsByEmail(
+            "   ",
+            CancellationToken.None);
+
+        ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(400, badRequest.StatusCode);
+        Assert.Equal(
+            "Email is required.",
+            Serialize(badRequest.Value).GetProperty("error").GetString());
+        Assert.Equal(0, service.GetByEmailCalls);
+    }
+
+    [Fact]
+    public async Task GetReservationsByEmail_InvalidEmail_Returns400WithTheServerMessage()
+    {
+        var service = new FakeReservationService
+        {
+            GetByEmailHandler = (_, _) => throw RpcError(
+                StatusCode.InvalidArgument,
+                "Student email must be a valid email address")
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.GetReservationsByEmail(
+            "ada@via",
+            CancellationToken.None);
+
+        ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(400, badRequest.StatusCode);
+        Assert.Equal(
+            "Student email must be a valid email address",
+            Serialize(badRequest.Value).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task GetReservationsByEmail_GrpcUnavailable_Returns503()
+    {
+        var service = new FakeReservationService
+        {
+            GetByEmailHandler = (_, _) => throw RpcError(
+                StatusCode.Unavailable,
+                "Error connecting to subchannel.")
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.GetReservationsByEmail(
+            "ada@via.dk",
+            CancellationToken.None);
+
+        ObjectResult unavailable = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(503, unavailable.StatusCode);
+    }
+
+    [Fact]
+    public async Task CancelReservation_OwnReservation_Returns200WithTheServerMessage()
+    {
+        var service = new FakeReservationService
+        {
+            CancelHandler = (_, _) => Task.FromResult(new CancelReservationResponse
+            {
+                Success = true,
+                Message = "Reservation cancelled successfully."
+            })
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CancelReservation(
+            5L,
+            "  ADA@VIA.dk ",
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        JsonElement body = Serialize(ok.Value);
+        Assert.True(body.GetProperty("success").GetBoolean());
+        Assert.Equal(
+            "Reservation cancelled successfully.",
+            body.GetProperty("message").GetString());
+
+        Assert.Equal(1, service.CancelCalls);
+        Assert.Equal(5, service.LastCancelRequest!.ReservationId);
+        // The student's address is part of the request, so the server can
+        // verify ownership.
+        Assert.Equal("ada@via.dk", service.LastCancelRequest.StudentEmail);
+    }
+
+    [Fact]
+    public async Task CancelReservation_UnknownOrOtherStudentsReservation_Returns404WithTheServerMessage()
+    {
+        var service = new FakeReservationService
+        {
+            CancelHandler = (_, _) => throw RpcError(
+                StatusCode.NotFound,
+                "The reservation does not exist or is no longer active.")
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CancelReservation(
+            5L,
+            "grace@via.dk",
+            CancellationToken.None);
+
+        ObjectResult notFound = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(404, notFound.StatusCode);
+        Assert.Equal(
+            "The reservation does not exist or is no longer active.",
+            Serialize(notFound.Value).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task CancelReservation_InvalidId_Returns400WithoutCallingTheService()
+    {
+        var service = new FakeReservationService();
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CancelReservation(
+            0L,
+            "ada@via.dk",
+            CancellationToken.None);
+
+        ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(400, badRequest.StatusCode);
+        Assert.Equal(0, service.CancelCalls);
+    }
+
+    [Fact]
+    public async Task CancelReservation_MissingEmail_Returns400WithoutCallingTheService()
+    {
+        var service = new FakeReservationService();
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CancelReservation(
+            5L,
+            "",
+            CancellationToken.None);
+
+        ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(400, badRequest.StatusCode);
+        Assert.Equal(
+            "Email is required.",
+            Serialize(badRequest.Value).GetProperty("error").GetString());
+        Assert.Equal(0, service.CancelCalls);
+    }
+
+    [Fact]
+    public async Task CancelReservation_RejectedRequest_Returns400WithTheMessage()
+    {
+        var service = new FakeReservationService
+        {
+            CancelHandler = (_, _) => Task.FromResult(new CancelReservationResponse
+            {
+                Success = false,
+                Message = "The reservation could not be cancelled."
+            })
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CancelReservation(
+            5L,
+            "ada@via.dk",
+            CancellationToken.None);
+
+        ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(400, badRequest.StatusCode);
+        Assert.Equal(
+            "The reservation could not be cancelled.",
+            Serialize(badRequest.Value).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task CancelReservation_GrpcUnavailable_Returns503()
+    {
+        var service = new FakeReservationService
+        {
+            CancelHandler = (_, _) => throw RpcError(
+                StatusCode.Unavailable,
+                "Error connecting to subchannel.")
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CancelReservation(
+            5L,
+            "ada@via.dk",
+            CancellationToken.None);
+
+        ObjectResult unavailable = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(503, unavailable.StatusCode);
+    }
+
+    [Fact]
+    public async Task CancelReservation_GrpcUnexpectedFailure_Returns502WithoutDetails()
+    {
+        var service = new FakeReservationService
+        {
+            CancelHandler = (_, _) => throw RpcError(
+                StatusCode.Internal,
+                "java.lang.IllegalStateException: connection pool exhausted")
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CancelReservation(
+            5L,
+            "ada@via.dk",
+            CancellationToken.None);
+
+        ObjectResult badGateway = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(502, badGateway.StatusCode);
+
+        string error = Serialize(badGateway.Value).GetProperty("error").GetString()!;
+        Assert.DoesNotContain("IllegalStateException", error);
+    }
+
+    private static GetReservationsByEmailResponse EmailReservationsResponse() =>
+        new()
+        {
+            Reservations =
+            {
+                new ReservationDetails
+                {
+                    Reservation = new Reservation
+                    {
+                        Id = 5,
+                        ScreeningId = 10,
+                        SeatNumber = "A5",
+                        FirstName = "Ada",
+                        LastName = "Lovelace",
+                        StudentEmail = "ada@via.dk"
+                    },
+                    Screening = new Screening
+                    {
+                        Id = 10,
+                        MovieTitle = "Dune: Part Two",
+                        StartTime = "2026-12-05T21:00:00",
+                        Room = "Sal 2"
+                    }
+                }
+            }
+        };
 }
