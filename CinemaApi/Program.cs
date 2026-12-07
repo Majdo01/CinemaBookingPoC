@@ -22,9 +22,13 @@ builder.Services.AddSingleton(sp =>
 builder.Services.AddSingleton(sp =>
     new MovieProposalService.MovieProposalServiceClient(
         sp.GetRequiredService<GrpcChannel>()));
+builder.Services.AddSingleton(sp =>
+    new MovieVoteService.MovieVoteServiceClient(
+        sp.GetRequiredService<GrpcChannel>()));
 builder.Services.AddScoped<IScreeningService, ScreeningGrpcService>();
 builder.Services.AddScoped<IReservationService, ReservationGrpcService>();
 builder.Services.AddScoped<IMovieProposalService, MovieProposalGrpcService>();
+builder.Services.AddScoped<IMovieVoteService, MovieVoteGrpcService>();
 
 var app = builder.Build();
 

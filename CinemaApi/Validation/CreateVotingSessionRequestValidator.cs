@@ -2,6 +2,13 @@ using CinemaApi.DTOs;
 
 namespace CinemaApi.Validation;
 
+/// <summary>
+/// The screening ID must be greater than zero.
+/// Exactly three movie proposals must be provided.
+/// Each movie proposal must have a title.
+/// Each movie proposal must have a description.
+/// The title and description cannot exceed 255 characters.
+/// </summary>
 public class CreateVotingSessionRequestValidator
 {
     public static IReadOnlyList<string> Validate(
