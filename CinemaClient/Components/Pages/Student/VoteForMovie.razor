@@ -1,0 +1,304 @@
+﻿@page "/voting"
+@namespace CinemaClient.Components.Pages.Student
+@rendermode InteractiveServer
+@using System.Net
+@inject IHttpClientFactory HttpClientFactory
+@inject NavigationManager Navigation
+
+<PageTitle>Vote for movie proposals</PageTitle>
+<h1>Vote for movie proposals</h1>
+
+@if (confirmedSession is not null)
+{
+    <div class="alert alert-success" role="status">
+        <h2 class="h5">Your vote was recorded</h2>
+        <p class="mb-0">
+            You voted for <strong>@confirmedTitle</strong> for the screening on
+            <strong>@confirmedSession.DisplayDate</strong> at
+            <strong>@confirmedSession.DisplayTime</strong> in
+            <strong>@confirmedSession.Room</strong>.
+        </p>
+    </div>
+
+    <h2 class="h4 mt-4">Voting results</h2>
+    <p class="text-muted">The number of votes each movie proposal has received so far.</p>
+
+    <VotingStatistics Proposals="confirmedSession.Proposals" />
+
+    <div class="d-flex gap-2 mt-3">
+        <a class="btn btn-outline-primary" href="movie-proposals">See all movie proposals</a>
+        <button type="button" class="btn btn-outline-secondary" @onclick="GoHome">Back to screenings</button>
+    </div>
+}
+else if (isLoading)
+{
+    <p>Loading the movie proposals...</p>
+}
+else if (!string.IsNullOrEmpty(loadError))
+{
+    <div class="alert alert-danger" role="alert">@loadError</div>
+    <button class="btn btn-secondary" @onclick="LoadAsync">Try again</button>
+}
+else
+{
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger" role="alert">@errorMessage</div>
+    }
+
+    @if (openSessions.Count == 0)
+    {
+        <div class="alert alert-warning" role="alert">Movie proposals are no longer available.</div>
+        <button class="btn btn-outline-secondary" @onclick="GoHome">Back to screenings</button>
+    }
+    else
+    {
+        <p>Select the movie you want to vote for and enter your student email address.</p>
+
+        <EditForm Model="form" FormName="vote" OnValidSubmit="SubmitVoteAsync">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="alert alert-danger" />
+
+            @foreach (VotingSessionDto session in openSessions)
+            {
+                <section class="mb-4" @key="session.Id">
+                    <h2 class="h5 mb-0">@session.DisplayDate at @session.DisplayTime</h2>
+                    <p class="text-muted">@session.Room</p>
+
+                    <InputRadioGroup @bind-Value="form.MovieProposalId">
+                        @foreach (MovieProposalDto proposal in session.Proposals)
+                        {
+                            string radioId = $"proposal-{proposal.Id}";
+
+                            <div class="form-check mb-2" @key="proposal.Id">
+                                <InputRadio class="form-check-input"
+                                            id="@radioId"
+                                            Value="@((long?)proposal.Id)" />
+
+                                <label class="form-check-label" for="@radioId">
+                                    <strong>@proposal.MovieTitle</strong>
+                                    <span class="d-block text-muted">@proposal.Description</span>
+                                </label>
+                            </div>
+                        }
+                    </InputRadioGroup>
+                </section>
+            }
+
+            <div class="row">
+                <div class="col-md-6 mb-3">
+                    <label class="form-label" for="studentEmail">Student email</label>
+                    <InputText id="studentEmail"
+                               type="email"
+                               class="form-control"
+                               autocomplete="email"
+                               disabled="@isSubmitting"
+                               @bind-Value="form.StudentEmail" />
+                    <ValidationMessage For="() => form.StudentEmail" />
+                    <div class="form-text">
+                        Your email address makes sure every student votes only once per screening.
+                    </div>
+                </div>
+            </div>
+
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary" disabled="@isSubmitting">
+                    @(isSubmitting ? "Casting your vote..." : "Cast my vote")
+                </button>
+
+                <button type="button" class="btn btn-outline-secondary"
+                        disabled="@isSubmitting" @onclick="Cancel">
+                    Cancel
+                </button>
+            </div>
+        </EditForm>
+    }
+}
+
+@code {
+    private VoteForm form = new();
+    private List<VotingSessionDto> openSessions = new();
+
+    private VotingSessionDto? confirmedSession;
+    private string? confirmedTitle;
+
+    private bool isLoading = true;
+    private bool isSubmitting;
+
+    private string? loadError;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        loadError = null;
+
+        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+
+        try
+        {
+            openSessions = await ReadOpenSessionsAsync(client);
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            openSessions = new List<VotingSessionDto>();
+            loadError = "The movie proposals could not be loaded. Please try again.";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private static async Task<List<VotingSessionDto>> ReadOpenSessionsAsync(HttpClient client)
+    {
+        List<VotingSessionDto> sessions =
+            await client.GetFromJsonAsync<List<VotingSessionDto>>("api/voting-sessions")
+            ?? new List<VotingSessionDto>();
+
+        return sessions
+            .Where(session => session.IsOpen)
+            .OrderBy(session => session.StartTimeValue)
+            .ToList();
+    }
+
+    private async Task SubmitVoteAsync()
+    {
+        errorMessage = null;
+
+        if (form.MovieProposalId is not { } proposalId)
+        {
+            errorMessage = "Select the movie you want to vote for.";
+            return;
+        }
+
+        VotingSessionDto? session = openSessions.FirstOrDefault(
+            item => item.Proposals.Any(proposal => proposal.Id == proposalId));
+
+        MovieProposalDto? proposal = session?.Proposals
+            .FirstOrDefault(item => item.Id == proposalId);
+
+        if (session is null || proposal is null)
+        {
+            errorMessage = "The selected movie proposal is no longer available. Please try again.";
+            return;
+        }
+
+        isSubmitting = true;
+        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+
+        try
+        {
+            var payload = new
+            {
+                movieProposalId = proposalId,
+                studentEmail = form.StudentEmail.Trim()
+            };
+
+            using HttpResponseMessage response = await client.PostAsJsonAsync(
+                $"api/voting-sessions/{session.Id}/votes", payload);
+
+            if (response.IsSuccessStatusCode)
+            {
+                confirmedSession = session;
+                confirmedTitle = proposal.MovieTitle;
+                form = new VoteForm();
+
+                await RefreshSessionsAsync(client);
+                return;
+            }
+
+            
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                errorMessage = await ReadApiErrorAsync(response)
+                               ?? "You have already voted in this voting session. " +
+                                  "Your existing vote is unchanged.";
+
+                await RefreshSessionsAsync(client);
+                return;
+            }
+            
+            if (response.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+            {
+                errorMessage = await ReadApiErrorAsync(response)
+                               ?? "The vote could not be recorded. " +
+                                  "Please check your email address and try again.";
+
+                await RefreshSessionsAsync(client);
+                return;
+            }
+
+            
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                errorMessage =
+                    "The vote could not be recorded because the data server is unavailable. " +
+                    "Your entries were kept - please try again.";
+                return;
+            }
+
+            errorMessage = await ReadApiErrorAsync(response)
+                           ?? $"The vote could not be recorded (HTTP {(int)response.StatusCode}).";
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            errorMessage =
+                "The vote could not be recorded because the data server is unavailable. " +
+                "Your entries were kept - please try again.";
+        }
+        finally
+        {
+            isSubmitting = false;
+        }
+    }
+    
+    private async Task RefreshSessionsAsync(HttpClient client)
+    {
+        try
+        {
+            List<VotingSessionDto> sessions = await ReadOpenSessionsAsync(client);
+            openSessions = sessions;
+
+            if (confirmedSession is not null)
+            {
+                confirmedSession = openSessions
+                                       .FirstOrDefault(item => item.Id == confirmedSession.Id)
+                                   ?? confirmedSession;
+            }
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+        }
+    }
+
+    private void Cancel() => Navigation.NavigateTo("/");
+
+    private void GoHome() => Navigation.NavigateTo("/");
+
+    private static async Task<string?> ReadApiErrorAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            ApiError? error = await response.Content.ReadFromJsonAsync<ApiError>();
+            return string.IsNullOrWhiteSpace(error?.Error) ? null : error.Error;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private sealed class ApiError
+    {
+        public string? Error { get; set; }
+    }
+}
