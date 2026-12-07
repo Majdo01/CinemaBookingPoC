@@ -1,0 +1,59 @@
+﻿@namespace CinemaClient.Components
+
+@if (Proposals.Count == 0)
+{
+    <p class="text-muted mb-0">This voting session has no movie proposals.</p>
+}
+else
+{
+    <ul class="list-unstyled mb-0">
+        @foreach (MovieProposalDto proposal in Proposals)
+        {
+            <li class="mb-2" @key="proposal.Id">
+                <div class="d-flex justify-content-between align-items-baseline gap-2">
+                    <span>
+                        <strong>@proposal.MovieTitle</strong>
+
+                        @if (IsMostPopular(proposal))
+                        {
+                            <span class="badge text-bg-success ms-1">Most votes</span>
+                        }
+                    </span>
+
+                    <span class="text-nowrap">@VoteLabel(proposal.VoteCount)</span>
+                </div>
+
+                <div class="progress mt-1"
+                     role="progressbar"
+                     aria-label="@proposal.MovieTitle"
+                     aria-valuenow="@Share(proposal)"
+                     aria-valuemin="0"
+                     aria-valuemax="100">
+                    <div class="@BarClass(proposal)" style="@BarStyle(proposal)"></div>
+                </div>
+            </li>
+        }
+    </ul>
+}
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<MovieProposalDto> Proposals { get; set; } = Array.Empty<MovieProposalDto>();
+
+    private int TotalVotes => Proposals.Sum(proposal => proposal.VoteCount);
+
+    private int HighestVotes => Proposals.Count == 0 ? 0 : Proposals.Max(proposal => proposal.VoteCount);
+
+    private bool IsMostPopular(MovieProposalDto proposal) =>
+        HighestVotes > 0 && proposal.VoteCount == HighestVotes;
+
+    private int Share(MovieProposalDto proposal) =>
+        TotalVotes == 0 ? 0 : (int)Math.Round(proposal.VoteCount * 100.0 / TotalVotes);
+
+    private string BarClass(MovieProposalDto proposal) =>
+        IsMostPopular(proposal) ? "progress-bar bg-success" : "progress-bar bg-secondary";
+
+    private string BarStyle(MovieProposalDto proposal) => $"width: {Share(proposal)}%";
+
+    private static string VoteLabel(int voteCount) => voteCount == 1 ? "1 vote" : $"{voteCount} votes";
+}

@@ -1,4 +1,5 @@
-﻿using System.Text.Json.Serialization;
+﻿using System.Globalization;
+using System.Text.Json.Serialization;
 
 namespace CinemaClient.Models;
 
@@ -25,4 +26,14 @@ public sealed class VotingSessionDto
     public string DisplayDate => ScreeningDto.FormatDate(StartTime);
 
     public string DisplayTime => ScreeningDto.FormatTime(StartTime);
+    
+    public bool IsOpen => string.Equals(Status, "OPEN", StringComparison.OrdinalIgnoreCase);
+
+    public int VoteTotal => Proposals.Sum(proposal => proposal.VoteCount);
+
+    public DateTime StartTimeValue =>
+        DateTime.TryParse(StartTime, CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime parsed)
+            ? parsed
+            : DateTime.MinValue;
+
 }
