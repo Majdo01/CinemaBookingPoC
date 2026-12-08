@@ -28,7 +28,8 @@ public class GrpcServerConfig {
           MovieProposalGrpcService movieProposalGrpcService,
           MovieVoteGrpcService movieVoteGrpcService,
           MovieCatalogueGrpcService movieCatalogueGrpcService,
-          VotingResultsGrpcService votingResultsGrpcService
+          VotingResultsGrpcService votingResultsGrpcService,
+          AdminAuthenticationGrpcService adminAuthenticationGrpcService
   ) throws IOException {
 
     Server server = ServerBuilder
@@ -38,6 +39,7 @@ public class GrpcServerConfig {
             .addService(movieVoteGrpcService)
             .addService(movieCatalogueGrpcService)
             .addService(votingResultsGrpcService)
+            .addService(adminAuthenticationGrpcService)
             .build();
 
     server.start();

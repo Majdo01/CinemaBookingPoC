@@ -15,7 +15,13 @@
 </head>
 
 <body>
-    <Routes />
+    @*
+        The whole application is interactive on the server, so the layout, the
+        navigation and the pages share one circuit and therefore one
+        administrator session. Without this, the navigation would be rendered
+        for every request and could never show the signed-in state.
+    *@
+    <Routes @rendermode="InteractiveServer" />
     <ReconnectModal />
     <script src="@Assets["_framework/blazor.web.js"]"></script>
 </body>

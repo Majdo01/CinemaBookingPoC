@@ -16,7 +16,10 @@ builder.Services.AddHttpClient("CinemaApi", client =>
 });
 
 builder.Services.AddScoped<ReservationConfirmationService>();
+// One administrator session per circuit: the token lives in server memory for
+// the browser tab and is never sent to the browser.
 builder.Services.AddScoped<AdminSession>();
+builder.Services.AddScoped<AdminApiClient>();
 
 var app = builder.Build();
 

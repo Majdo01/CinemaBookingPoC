@@ -1,8 +1,9 @@
 ﻿@page "/admin/screenings/create"
 @namespace CinemaClient.Components.Pages.Admin
-@rendermode InteractiveServer
+@using System.Net
 @using CinemaClient.Models
-@inject IHttpClientFactory HttpClientFactory
+@using CinemaClient.Services
+@inject AdminApiClient AdminApi
 
 <RequireAdmin>
 <PageTitle>Create Screening</PageTitle>
@@ -193,7 +194,7 @@ else
 
         try
         {
-            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            HttpClient client = AdminApi.CreateClient();
 
             movies = await client.GetFromJsonAsync<List<MovieDto>>("api/movies")
                      ?? new List<MovieDto>();
@@ -222,7 +223,7 @@ else
 
         try
         {
-            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            HttpClient client = AdminApi.CreateClient();
 
             screenings = await client.GetFromJsonAsync<List<ScreeningDto>>("api/screenings")
                          ?? new List<ScreeningDto>();
@@ -285,7 +286,7 @@ else
                 startTime = startTime.ToString("s")
             };
 
-            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            HttpClient client = AdminApi.CreateClient();
             using HttpResponseMessage response =
                 await client.PostAsJsonAsync("api/screenings", payload);
 
@@ -300,6 +301,11 @@ else
                 model = new ScreeningForm();
 
                 await LoadScreenings();
+            }
+            else if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                errorMessage =
+                    "You are not signed in as an administrator. Please sign in again and retry.";
             }
             else
             {

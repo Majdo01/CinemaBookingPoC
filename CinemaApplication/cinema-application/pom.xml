@@ -75,6 +75,15 @@
 			<artifactId>flyway-database-postgresql</artifactId>
 		</dependency>
 
+		<!-- Password hashing (BCrypt) for administrator accounts.
+		     spring-security-crypto is the small library that contains
+		     BCryptPasswordEncoder; the full Spring Security starter is not
+		     needed because authorization happens in the C# API. -->
+		<dependency>
+			<groupId>org.springframework.security</groupId>
+			<artifactId>spring-security-crypto</artifactId>
+		</dependency>
+
 		<!-- gRPC -->
 		<dependency>
 			<groupId>io.grpc</groupId>

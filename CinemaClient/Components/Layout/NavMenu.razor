@@ -1,4 +1,9 @@
-﻿<div class="top-row ps-3 navbar navbar-dark">
+@using CinemaClient.Services
+@implements IDisposable
+@inject AdminSession Session
+@inject NavigationManager Navigation
+
+<div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
         <a class="navbar-brand" href="">CinemaClient</a>
     </div>
@@ -13,72 +18,107 @@
                 <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Home
             </NavLink>
         </div>
-        
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="admin/screenings/create">
-                <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Create Screening
-            </NavLink>
-        </div>
-        
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="reservations/cancel">
-                <span class="bi bi-x-square-nav-menu" aria-hidden="true"></span> Cancel Reservation
-            </NavLink>
-        </div>
-        
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="admin/movie-proposals/create">
-                <span class="bi bi-collection-fill-nav-menu" aria-hidden="true"></span> Create Movie Proposals
-            </NavLink>
-        </div>
-        
+
+        @* Public student pages: no account and no sign-in are needed. *@
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="voting">
                 <span class="bi bi-collection-fill-nav-menu" aria-hidden="true"></span> Vote for Movie Proposals
             </NavLink>
         </div>
-        
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="admin/voting-results">
-                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Voting Results
-            </NavLink>
-        </div>
-        
+
         <div class="nav-item px-3">
             <NavLink class="nav-link" href="movie-proposals">
                 <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Movie Proposals
             </NavLink>
         </div>
-        
+
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="admin/reservations">
-                <span class="bi bi-list-check-nav-menu" aria-hidden="true"></span> Reservations
+            <NavLink class="nav-link" href="reservations/cancel">
+                <span class="bi bi-x-square-nav-menu" aria-hidden="true"></span> Cancel Reservation
             </NavLink>
         </div>
-        
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="admin/screenings/edit">
-                <span class="bi bi-pencil-square-nav-menu" aria-hidden="true"></span> Edit Screening
-            </NavLink>
-        </div>
-        
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="admin/screenings/cancel">
-                <span class="bi bi-calendar-x-nav-menu" aria-hidden="true"></span> Cancel Screening
-            </NavLink>
-        </div>
-        
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="admin/login">
-                <span class="bi bi-person-lock-nav-menu" aria-hidden="true"></span> Admin Login
-            </NavLink>
-        </div>
-        
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="admin/movie-proposals">
-                <span class="bi bi-folder-symlink-nav-menu" aria-hidden="true"></span> Manage Movie Proposals
-            </NavLink>
-        </div>
+
+        @if (Session.IsSignedIn)
+        {
+            <div class="nav-item px-3 mt-3">
+                <span class="nav-link text-uppercase small text-muted">Administrator</span>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin" Match="NavLinkMatch.All">
+                    <span class="bi bi-speedometer2-nav-menu" aria-hidden="true"></span> Dashboard
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin/screenings/create">
+                    <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Create Screening
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin/screenings/edit">
+                    <span class="bi bi-pencil-square-nav-menu" aria-hidden="true"></span> Edit Screening
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin/screenings/cancel">
+                    <span class="bi bi-calendar-x-nav-menu" aria-hidden="true"></span> Cancel Screening
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin/movie-proposals/create">
+                    <span class="bi bi-collection-fill-nav-menu" aria-hidden="true"></span> Create Movie Proposals
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin/movie-proposals">
+                    <span class="bi bi-folder-symlink-nav-menu" aria-hidden="true"></span> Manage Movie Proposals
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin/voting-results">
+                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Voting Results
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <NavLink class="nav-link" href="admin/reservations">
+                    <span class="bi bi-list-check-nav-menu" aria-hidden="true"></span> Reservations
+                </NavLink>
+            </div>
+
+            <div class="nav-item px-3">
+                <button type="button" class="nav-link btn btn-link text-start" @onclick="Logout">
+                    <span class="bi bi-box-arrow-right-nav-menu" aria-hidden="true"></span> Log out
+                </button>
+            </div>
+        }
+        else
+        {
+            <div class="nav-item px-3 mt-3">
+                <NavLink class="nav-link" href="admin/login">
+                    <span class="bi bi-person-lock-nav-menu" aria-hidden="true"></span> Administrator Login
+                </NavLink>
+            </div>
+        }
     </nav>
 </div>
 
+@code {
+    protected override void OnInitialized() => Session.Changed += OnSessionChanged;
+
+    private void OnSessionChanged() => InvokeAsync(StateHasChanged);
+
+    private void Logout()
+    {
+        Session.SignOut();
+        Navigation.NavigateTo("admin/login");
+    }
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
+}

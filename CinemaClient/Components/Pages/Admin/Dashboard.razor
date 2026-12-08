@@ -1,0 +1,51 @@
+@page "/admin"
+@namespace CinemaClient.Components.Pages.Admin
+
+<RequireAdmin>
+    <PageTitle>Administrator dashboard</PageTitle>
+
+    <h1>Administrator dashboard</h1>
+    <p>Manage the screenings, the movie proposals and the reservations of the cinema.</p>
+
+    <div class="row g-3">
+        <div class="col-12 col-md-6 col-xl-4">
+            <section class="card h-100">
+                <div class="card-body">
+                    <h2 class="h5">Screenings</h2>
+                    <p class="text-muted">Schedule a new screening, change an existing one or cancel it.</p>
+                    <div class="d-flex flex-wrap gap-2">
+                        <a class="btn btn-primary btn-sm" href="admin/screenings/create">Create screening</a>
+                        <a class="btn btn-outline-secondary btn-sm" href="admin/screenings/edit">Edit screening</a>
+                        <a class="btn btn-outline-secondary btn-sm" href="admin/screenings/cancel">Cancel screening</a>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <div class="col-12 col-md-6 col-xl-4">
+            <section class="card h-100">
+                <div class="card-body">
+                    <h2 class="h5">Movie proposals</h2>
+                    <p class="text-muted">Publish the three movies students can vote for and manage the proposals.</p>
+                    <div class="d-flex flex-wrap gap-2">
+                        <a class="btn btn-primary btn-sm" href="admin/movie-proposals/create">Create proposals</a>
+                        <a class="btn btn-outline-secondary btn-sm" href="admin/movie-proposals">Manage proposals</a>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <div class="col-12 col-md-6 col-xl-4">
+            <section class="card h-100">
+                <div class="card-body">
+                    <h2 class="h5">Results and reservations</h2>
+                    <p class="text-muted">Review the voting results and all reservations of a screening.</p>
+                    <div class="d-flex flex-wrap gap-2">
+                        <a class="btn btn-primary btn-sm" href="admin/voting-results">Voting results</a>
+                        <a class="btn btn-outline-secondary btn-sm" href="admin/reservations">Reservations</a>
+                    </div>
+                </div>
+            </section>
+        </div>
+    </div>
+</RequireAdmin>

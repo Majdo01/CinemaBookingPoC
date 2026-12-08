@@ -1,19 +1,10 @@
-﻿@namespace CinemaClient.Components
+@namespace CinemaClient.Components
 @using CinemaClient.Services
+@implements IDisposable
 @inject AdminSession Session
 @inject NavigationManager Navigation
 
-@if (!Session.IsSignedIn)
-{
-    <div class="alert alert-warning" role="alert">
-        <p class="mb-2">You must sign in as an administrator to use this page.</p>
-
-        <button type="button" class="btn btn-primary btn-sm" @onclick="GoToLogin">
-            Sign in
-        </button>
-    </div>
-}
-else
+@if (Session.IsSignedIn)
 {
     <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
         <span class="text-muted small">Signed in as @Session.Email</span>
@@ -25,13 +16,60 @@ else
 
     @ChildContent
 }
+else
+{
+    <p class="text-muted" role="status">
+        You must sign in as an administrator. Taking you to the sign-in page...
+    </p>
+}
 
 @code {
     [Parameter]
     public RenderFragment? ChildContent { get; set; }
 
-    private void GoToLogin()
+    /// <summary>
+    /// Set once a redirect has been requested, so re-rendering the page does not
+    /// ask the navigation to move again.
+    /// </summary>
+    private bool redirectIssued;
+
+    protected override void OnInitialized()
     {
+        Session.Changed += OnSessionChanged;
+        RedirectIfSignedOut();
+    }
+
+    protected override void OnParametersSet() => RedirectIfSignedOut();
+
+    private void OnSessionChanged()
+    {
+        if (!Session.IsSignedIn)
+        {
+            RedirectIfSignedOut();
+        }
+
+        InvokeAsync(StateHasChanged);
+    }
+
+    /// <summary>
+    /// An anonymous visitor who opens an administrator page directly is sent to
+    /// the sign-in page and brought back to the page afterwards.
+    /// </summary>
+    private void RedirectIfSignedOut()
+    {
+        if (Session.IsSignedIn)
+        {
+            redirectIssued = false;
+            return;
+        }
+
+        if (redirectIssued)
+        {
+            return;
+        }
+
+        redirectIssued = true;
+
         string returnUrl = Navigation.ToBaseRelativePath(Navigation.Uri);
 
         Navigation.NavigateTo(
@@ -45,4 +83,6 @@ else
         Session.SignOut();
         Navigation.NavigateTo("admin/login");
     }
+
+    public void Dispose() => Session.Changed -= OnSessionChanged;
 }

@@ -51,6 +51,8 @@ public class CreateMovieProposalsTests : BunitContext
 
         Services.AddSingleton<IHttpClientFactory>(
             new StubHttpClientFactory(handler));
+
+        TestAdmin.RegisterSignedInAdmin(Services);
     }
 
     [Fact]

@@ -4,6 +4,7 @@ using CinemaApi.Helpers;
 using CinemaApi.Services;
 using CinemaApi.Validation;
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CinemaApi.Controllers;
@@ -160,7 +161,9 @@ public class VotingSessionsController : ControllerBase
     /// the session that was actually stored, so the administrator sees the real
     /// screening data and the real proposals instead of a guess.
     /// </summary>
+    /// <summary>Publishing movie proposals is an administrator operation.</summary>
     [HttpPost]
+    [Authorize(Roles = AdminRoles.Admin)]
     public async Task<IActionResult> CreateVotingSession(
         [FromBody] CreateVotingSessionRequestDto? request,
         CancellationToken cancellationToken)

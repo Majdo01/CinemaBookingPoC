@@ -4,6 +4,7 @@ using CinemaApi.Helpers;
 using CinemaApi.Services;
 using CinemaApi.Validation;
 using Grpc.Core;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CinemaApi.Controllers;
@@ -47,7 +48,9 @@ public class ScreeningsController : ControllerBase
         }
     }
 
+    /// <summary>Creating a screening is an administrator operation.</summary>
     [HttpPost]
+    [Authorize(Roles = AdminRoles.Admin)]
     public async Task<IActionResult> CreateScreening(
         [FromBody] CreateScreeningRequestDto request,
         CancellationToken cancellationToken)

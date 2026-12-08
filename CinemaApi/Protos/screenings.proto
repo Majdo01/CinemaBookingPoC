@@ -227,3 +227,26 @@ service VotingResultsService {
       returns (GetAllVotingResultsResponse);
 }
 
+
+// --- Administrator authentication -------------------------------------------
+// Only administrators have accounts. A student never authenticates, so this is
+// the only RPC in the contract that carries a password.
+message AdminLoginRequest {
+  string email = 1;
+  string password = 2;
+}
+
+message AdminLoginResponse {
+  bool success = 1;
+  string message = 2;
+  int64 admin_id = 3;
+  string email = 4;
+  // The administrator's role, "ADMIN". The C# API copies it into the JWT.
+  string role = 5;
+}
+
+// Answers UNAUTHENTICATED for an unknown email and for a wrong password with
+// the same message, so the caller cannot tell which one it was.
+service AdminAuthenticationService {
+  rpc Authenticate(AdminLoginRequest) returns (AdminLoginResponse);
+}

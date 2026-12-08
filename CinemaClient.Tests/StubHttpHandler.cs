@@ -16,6 +16,12 @@ internal sealed class StubHttpHandler : HttpMessageHandler
     public IReadOnlyList<(HttpMethod Method, string Path, string? Body)> Requests =>
         requests;
 
+    /// <summary>
+    /// The bearer token of every request, in order, so a test can prove that an
+    /// administrator page sends the signed-in token and a student page does not.
+    /// </summary>
+    public List<string?> AuthorizationTokens { get; } = new();
+
     public int PostCount =>
         requests.Count(request => request.Method == HttpMethod.Post);
 
@@ -55,6 +61,7 @@ internal sealed class StubHttpHandler : HttpMessageHandler
         string path = request.RequestUri?.PathAndQuery ?? string.Empty;
 
         requests.Add((request.Method, path, body));
+        AuthorizationTokens.Add(request.Headers.Authorization?.Parameter);
 
         if (request.Method == HttpMethod.Post)
         {

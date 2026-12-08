@@ -1,6 +1,5 @@
 ﻿@page "/admin/login"
 @namespace CinemaClient.Components.Pages.Admin
-@rendermode InteractiveServer
 @using System.Net
 @using CinemaClient.Services
 @inject IHttpClientFactory HttpClientFactory
@@ -106,7 +105,10 @@ else
                 AdminLoginResponse? signedIn =
                     await response.Content.ReadFromJsonAsync<AdminLoginResponse>();
 
-                if (signedIn is null || string.IsNullOrWhiteSpace(signedIn.Token))
+                if (signedIn is null
+                    || string.IsNullOrWhiteSpace(signedIn.Token)
+                    || signedIn.ExpiresAt is not { } expiresAt
+                    || expiresAt <= DateTimeOffset.UtcNow)
                 {
                     errorMessage =
                         "The administrator account was accepted, but the sign-in answer could not be read. " +
@@ -114,19 +116,18 @@ else
                     return;
                 }
 
+                // The token is kept in the server-side circuit only.
                 Session.SignIn(
                     string.IsNullOrWhiteSpace(signedIn.Email) ? form.Email.Trim() : signedIn.Email!,
-                    signedIn.Token!);
+                    signedIn.Token!,
+                    expiresAt);
 
                 form = new AdminLoginForm();
 
-                if (!string.IsNullOrWhiteSpace(ReturnUrl))
-                {
-                    Navigation.NavigateTo(ReturnUrl);
-                    return;
-                }
-
-                successMessage = "Signed in successfully.";
+                // Straight to the dashboard, or back to the page that sent the
+                // visitor here.
+                Navigation.NavigateTo(
+                    string.IsNullOrWhiteSpace(ReturnUrl) ? "admin" : ReturnUrl);
                 return;
             }
 
@@ -157,7 +158,7 @@ else
         }
     }
 
-    private void ContinueToAdminPages() => Navigation.NavigateTo("admin/reservations");
+    private void ContinueToAdminPages() => Navigation.NavigateTo("admin");
 
     private void Logout()
     {
@@ -190,5 +191,9 @@ else
         public string? Email { get; set; }
 
         public string? Token { get; set; }
+
+        public string? Role { get; set; }
+
+        public DateTimeOffset? ExpiresAt { get; set; }
     }
 }

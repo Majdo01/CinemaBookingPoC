@@ -37,6 +37,8 @@ public class CreateScreeningTests : BunitContext
 
         Services.AddSingleton<IHttpClientFactory>(
             new StubHttpClientFactory(handler));
+
+        TestAdmin.RegisterSignedInAdmin(Services);
     }
 
     [Fact]
@@ -82,6 +84,9 @@ public class CreateScreeningTests : BunitContext
 
         // The room is assigned by the API and the Java service.
         Assert.False(json.RootElement.TryGetProperty("room", out _));
+
+        // The administrator's token travels with the request, on the server.
+        Assert.Equal(TestAdmin.Token, handler.AuthorizationTokens.Last());
 
         string confirmation = cut.Find(".alert-success").TextContent;
         Assert.Contains("Dune: Part Two", confirmation);

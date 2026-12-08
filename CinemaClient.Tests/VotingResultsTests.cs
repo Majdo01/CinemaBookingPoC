@@ -34,6 +34,8 @@ public class VotingResultsTests : BunitContext
 
         Services.AddSingleton<IHttpClientFactory>(
             new StubHttpClientFactory(handler));
+
+        TestAdmin.RegisterSignedInAdmin(Services);
     }
 
     [Fact]

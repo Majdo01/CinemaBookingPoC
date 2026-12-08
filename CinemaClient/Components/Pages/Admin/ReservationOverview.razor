@@ -1,8 +1,8 @@
 ﻿@page "/admin/reservations"
 @namespace CinemaClient.Components.Pages.Admin
-@rendermode InteractiveServer
 @using System.Net
-@inject IHttpClientFactory HttpClientFactory
+@using CinemaClient.Services
+@inject AdminApiClient AdminApi
 <RequireAdmin>
 <PageTitle>Screenings and reservations</PageTitle>
 <h1>Screenings and reservations</h1>
@@ -160,7 +160,7 @@ else
 
         try
         {
-            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            HttpClient client = AdminApi.CreateClient();
             using HttpResponseMessage response = await client.GetAsync("api/screenings");
 
             if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
@@ -226,9 +226,12 @@ else
 
         try
         {
-            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            HttpClient client = AdminApi.CreateClient();
+
+            // The administrative endpoint: it returns every reservation with
+            // the student's details and only answers an ADMIN token.
             using HttpResponseMessage response =
-                await client.GetAsync($"api/screenings/{screeningId}/reservations");
+                await client.GetAsync($"api/admin/screenings/{screeningId}/reservations");
 
             if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
             {
@@ -242,6 +245,13 @@ else
             {
                 reservationsError =
                     "This screening does not exist any more. Please refresh the page.";
+                return;
+            }
+
+            if (response.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden)
+            {
+                reservationsError =
+                    "You are not signed in as an administrator any more. Please sign in again.";
                 return;
             }
 
