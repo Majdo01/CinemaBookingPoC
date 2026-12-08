@@ -1,12 +1,16 @@
 @startuml class-diagram
 ' Cinema Booking PoC - consolidated UML class diagram of the current
 ' implementation, for presentation use. Only the main application classes are
-' shown; generated gRPC stubs, protobuf messages, request DTOs, validators and
-' framework internals are deliberately left out.
+' shown; generated gRPC stubs, protobuf messages, validators, GrpcErrorHandler,
+' the domain exceptions and the private nested helper records of the pages are
+' deliberately left out.
 '
-' Render with PlantUML 1.2025.4:
-'   java -jar plantuml.jar -tsvg class-diagram.puml
-'   java -jar plantuml.jar -tpng class-diagram.puml
+' Render with PlantUML 1.2025.4 (the diagram uses the ELK layout engine that
+' ships with it, so the three layers stack vertically):
+'   java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tsvg class-diagram.puml
+'   java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tpng class-diagram.puml
+
+!pragma layout elk
 
 title Cinema Booking PoC — Class Diagram
 
@@ -19,12 +23,13 @@ skinparam defaultFontSize 12
 skinparam dpi 150
 skinparam classAttributeIconSize 0
 skinparam ArrowFontSize 11
-skinparam nodesep 45
-skinparam ranksep 65
+skinparam nodesep 30
+skinparam ranksep 45
 skinparam packageStyle rectangle
-skinparam noteBackgroundColor #FFFFFF
-skinparam noteBorderColor #000000
-skinparam noteFontColor #000000
+skinparam legendBackgroundColor #FFFFFF
+skinparam legendBorderColor #000000
+skinparam legendFontColor #000000
+skinparam legendFontSize 11
 
 skinparam class {
   BackgroundColor #FFFFFF
@@ -42,99 +47,458 @@ skinparam package {
   StereotypeFontColor #000000
 }
 
+legend right
+  <b>Modelling notes</b>
+  There is no Seat class: a seat is the seatNumber label (rows A-J,
+  seats 1-12) of the seat map drawn by ReserveSeat. The database keeps
+  UNIQUE (screening_id, seat_number) and UNIQUE (screening_id, student_email).
+  One vote per student per voting session: UNIQUE (voting_session_id, student_email);
+  a vote is final, there is no update or delete route.
+  One voting session per screening (UNIQUE screening_id), stored OPEN with 3 proposals.
+endlegend
+
 package "Blazor Client\n«CinemaClient»" as Client {
 
   class "Home" as Home <<component>> {
+    - screenings : List<ScreeningDto>
     - isLoading : bool
-    - errorMessage : string
     # OnInitializedAsync() : Task
     - LoadScreenings() : Task
   }
 
   class "CreateScreening" as CreateScreening <<component>> {
-    - isSubmitting : bool
-    - successMessage : string
-    - errorMessage : string
-    # OnInitializedAsync() : Task
+    - model : ScreeningForm
+    - movies : List<MovieDto>
+    - screenings : List<ScreeningDto>
     - SubmitAsync() : Task
+    - LoadMovies() : Task
     - LoadScreenings() : Task
   }
 
   class "ReserveSeat" as ReserveSeat <<component>> {
     + ScreeningId : long
-    - reservedSeats : HashSet<string>
     - form : ReservationFormModel
     - selection : SeatSelection
-    - isSubmitting : bool
-    - errorMessage : string
+    - reservedSeats : HashSet<string>
+    - confirmedReservation : ReservationConfirmationDto
     # OnParametersSetAsync() : Task
     - LoadAsync() : Task
     - ConfirmAsync() : Task
+  }
+
+  class "CancelReservation" as CancelReservation <<component>> {
+    - form : CancelReservationForm
+    - reservations : List<StudentReservationDto>
+    - selected : StudentReservationDto
+    - LookUpAsync() : Task
+    - ConfirmCancellationAsync() : Task
+  }
+
+  class "MovieProposals" as MovieProposals <<component>> {
+    - openSessions : List<VotingSessionDto>
+    - isLoading : bool
+    - LoadAsync() : Task
+  }
+
+  class "VoteForMovie" as VoteForMovie <<component>> {
+    - sessionStates : List<SessionState>
+    - votedSessions : HashSet<long>
+    - studentEmail : string
+    - LoadAsync() : Task
+    - SubmitVoteAsync(state) : Task
+    - MergeSessions(sessions) : void
+    - HasVoted(votingSessionId) : bool
+  }
+
+  class "CreateMovieProposals" as CreateMovieProposals <<component>> {
+    - form : CreateProposalsForm
+    - screenings : List<ScreeningDto>
+    - movies : List<MovieDto>
+    - published : VotingSessionDto
+    - PublishAsync() : Task
+    - LoadScreeningsAsync() : Task
+    - LoadMoviesAsync() : Task
+  }
+
+  class "VotingResults" as VotingResults <<component>> {
+    - sessions : List<VotingSessionDto>
+    - isLoading : bool
+    - LoadAsync() : Task
+  }
+
+  class "VotingStatistics" as VotingStatistics <<component>> {
+    + Proposals : IReadOnlyList<MovieProposalDto>
+    - IsMostPopular(proposal) : bool
+    - Share(proposal) : int
+  }
+
+  class "ReservationConfirmationService" as ReservationConfirmationService <<client service>> {
+    + HandleResponseAsync(response) : Task<ReservationResult>
+  }
+
+  package "Client view models «DTOs»" as ClientModels {
+
+    class "ScreeningDto" as ScreeningDto <<DTO>> {
+      + Id : long
+      + MovieTitle : string
+      + StartTime : string
+      + Room : string
+      + DisplayDate : string
+      + DisplayTime : string
+    }
+
+    class "MovieDto" as MovieDto <<DTO>> {
+      + Id : long
+      + Title : string
+    }
+
+    class "MovieProposalDto" as MovieProposalDto <<DTO>> {
+      + Id : long
+      + MovieId : long
+      + MovieTitle : string
+      + Description : string
+      + VoteCount : int
+    }
+
+    class "VotingSessionDto" as VotingSessionDto <<DTO>> {
+      + Id : long
+      + ScreeningId : long
+      + StartTime : string
+      + Room : string
+      + Status : string
+      + Proposals : List<MovieProposalDto>
+      + IsOpen : bool
+      + VoteTotal : int
+    }
+
+    class "StudentReservationDto" as StudentReservationDto <<DTO>> {
+      + Id : long
+      + ScreeningId : long
+      + SeatNumber : string
+      + FirstName : string
+      + LastName : string
+      + StudentEmail : string
+      + MovieTitle : string
+      + StartTime : string
+      + Room : string
+    }
+
+    class "ReservedSeatDto" as ReservedSeatDto <<DTO>> {
+      + SeatNumber : string
+    }
+
+    class "ReservationConfirmationDto" as ReservationConfirmationDto <<DTO>> {
+      + Id : long
+      + ScreeningId : long
+      + SeatNumber : string
+      + FirstName : string
+      + LastName : string
+      + StudentEmail : string
+    }
+
+    class "ReservationResult" as ReservationResult <<DTO>> {
+      + IsSuccessful : bool
+      + Message : string
+      + Confirmation : ReservationConfirmationDto
+    }
+
+    class "ReservationFormModel" as ReservationFormModel <<form model>> {
+      + FirstName : string
+      + LastName : string
+      + StudentEmail : string
+    }
+
+    class "ScreeningForm" as ScreeningForm <<form model>> {
+      + MovieId : long?
+      + Date : DateTime?
+      + Time : string
+      + Validate(context) : IEnumerable<ValidationResult>
+    }
+
+    class "CreateProposalsForm" as CreateProposalsForm <<form model>> {
+      + ScreeningId : long?
+      + Proposals : List<MovieProposalInput>
+      + Validate(context) : IEnumerable<ValidationResult>
+    }
+
+    class "MovieProposalInput" as MovieProposalInput <<form model>> {
+      + MovieId : long?
+      + Description : string
+    }
+
+    class "VoteForm" as VoteForm <<form model>> {
+      + MovieProposalId : long?
+    }
+
+    class "CancelReservationForm" as CancelReservationForm <<form model>> {
+      + StudentEmail : string
+    }
   }
 }
 
 package "C# Web API\n«CinemaApi»" as Api {
 
   class "ScreeningsController" as ScreeningsController <<controller>> {
-    + GetScreenings() : Task<IActionResult>
+    + GetScreenings(cancellationToken) : Task<IActionResult>
     + CreateScreening(request) : Task<IActionResult>
   }
 
   class "ReservationsController" as ReservationsController <<controller>> {
-    + GetReservations(screeningId : long) : Task<IActionResult>
-    + CreateReservation(request) : Task<IActionResult>
+    + GetReservations(screeningId) : Task<IActionResult>
+    + GetReservationsByEmail(email) : Task<IActionResult>
+    + CreateReservation(screeningId, request) : Task<IActionResult>
+    + CancelReservation(reservationId, email) : Task<IActionResult>
+  }
+
+  class "MoviesController" as MoviesController <<controller>> {
+    + GetMovies(cancellationToken) : Task<IActionResult>
+  }
+
+  class "VotingSessionsController" as VotingSessionsController <<controller>> {
+    + GetVotingSessions(cancellationToken) : Task<IActionResult>
+    + SubmitVote(votingSessionId, request) : Task<IActionResult>
+    + CreateVotingSession(request) : Task<IActionResult>
+  }
+
+  class "MovieVotesController" as MovieVotesController <<controller, legacy>> {
+    + GetOpenMovieProposals(cancellationToken) : Task<IActionResult>
+    + SubmitVote(request) : Task<IActionResult>
+    + GetVotingResults(votingSessionId) : Task<IActionResult>
   }
 
   interface "IScreeningService" as IScreeningService {
-    + GetScreeningsAsync() : Task
-    + CreateScreeningAsync(request) : Task
+    + GetScreeningsAsync() : Task<ScreeningList>
+    + CreateScreeningAsync(request) : Task<CreateScreeningResponse>
   }
 
   interface "IReservationService" as IReservationService {
-    + CreateReservationAsync(request) : Task
-    + GetReservedSeatsAsync(request) : Task
+    + CreateReservationAsync(request) : Task<CreateReservationResponse>
+    + GetReservedSeatsAsync(request) : Task<ReservedSeatsResponse>
+    + GetReservationsByEmailAsync(request) : Task<GetReservationsByEmailResponse>
+    + CancelReservationAsync(request) : Task<CancelReservationResponse>
   }
 
-  class "ScreeningGrpcService" as ApiScreeningGrpcService <<C# wrapper>> {
-    + GetScreeningsAsync() : Task
-    + CreateScreeningAsync(request) : Task
+  interface "IMovieService" as IMovieService {
+    + GetMoviesAsync() : Task<MovieList>
   }
 
-  class "ReservationGrpcService" as ReservationGrpcService <<C# wrapper>> {
-    + CreateReservationAsync(request) : Task
-    + GetReservedSeatsAsync(request) : Task
+  interface "IMovieProposalService" as IMovieProposalService {
+    + CreateMovieProposalsAsync(request) : Task<CreateMovieProposalResponse>
+  }
+
+  interface "IMovieVoteService" as IMovieVoteService {
+    + GetOpenMovieProposalsAsync(request) : Task<GetOpenMovieProposalsResponse>
+    + SubmitVoteAsync(request) : Task<SubmitVoteResponse>
+    + GetVotingResultsAsync(request) : Task<GetVotingResultsResponse>
+  }
+
+  interface "IVotingResultsService" as IVotingResultsService {
+    + GetAllVotingResultsAsync() : Task<GetAllVotingResultsResponse>
+  }
+
+  class "ScreeningGrpcService" as ApiScreeningGrpcService <<C# gRPC client>> {
+    + GetScreeningsAsync() : Task<ScreeningList>
+    + CreateScreeningAsync(request) : Task<CreateScreeningResponse>
+  }
+
+  class "ReservationGrpcService" as ReservationGrpcService <<C# gRPC client>> {
+    + CreateReservationAsync(request) : Task<CreateReservationResponse>
+    + GetReservedSeatsAsync(request) : Task<ReservedSeatsResponse>
+    + GetReservationsByEmailAsync(request) : Task<GetReservationsByEmailResponse>
+    + CancelReservationAsync(request) : Task<CancelReservationResponse>
+  }
+
+  class "MovieCatalogueGrpcService" as MovieCatalogueGrpcService <<C# gRPC client>> {
+    + GetMoviesAsync() : Task<MovieList>
+  }
+
+  class "MovieProposalGrpcService" as MovieProposalGrpcService <<C# gRPC client>> {
+    + CreateMovieProposalsAsync(request) : Task<CreateMovieProposalResponse>
+  }
+
+  class "MovieVoteGrpcService" as MovieVoteGrpcService <<C# gRPC client>> {
+    + GetOpenMovieProposalsAsync(request) : Task<GetOpenMovieProposalsResponse>
+    + SubmitVoteAsync(request) : Task<SubmitVoteResponse>
+    + GetVotingResultsAsync(request) : Task<GetVotingResultsResponse>
+  }
+
+  class "VotingResultsGrpcService" as VotingResultsGrpcService <<C# gRPC client>> {
+    + GetAllVotingResultsAsync() : Task<GetAllVotingResultsResponse>
+  }
+
+  package "API DTOs «records»" as ApiDtos {
+
+    class "CreateScreeningRequestDto" as CreateScreeningRequestDto <<record>> {
+      + MovieId : long
+      + StartTime : string
+      + Room : string
+    }
+
+    class "CreateReservationRequestDto" as CreateReservationRequestDto <<record>> {
+      + FirstName : string
+      + LastName : string
+      + StudentEmail : string
+      + SeatNumber : string
+    }
+
+    class "CreateVotingSessionRequestDto" as CreateVotingSessionRequestDto <<record>> {
+      + ScreeningId : long
+      + Proposals : List<CreateMovieProposalDto>
+    }
+
+    class "CreateMovieProposalDto" as CreateMovieProposalDto <<record>> {
+      + MovieId : long
+      + Description : string
+    }
+
+    class "SubmitVoteRequestDto" as SubmitVoteRequestDto <<record>> {
+      + MovieProposalId : long
+      + StudentEmail : string
+    }
+
+    class "VotingResultDto" as VotingResultDto <<record>> {
+      + ProposalId : long
+      + VotingSessionId : long
+      + MovieId : long
+      + MovieTitle : string
+      + Description : string
+      + VoteCount : long
+    }
   }
 }
 
 package "Java Backend\n«CinemaApplication»" as Backend {
 
-  class "ScreeningGrpcService" as JavaScreeningGrpcService <<Java @Service>> {
+  class "ScreeningGrpcService" as JavaScreeningGrpcService <<Java gRPC endpoint>> {
+    - screeningService : ScreeningService
+    - reservationService : ReservationService
+    + listScreenings(request, observer) : void
+    + createScreening(request, observer) : void
+    + createReservation(request, observer) : void
+    + getReservedSeats(request, observer) : void
+    + getReservationsByEmail(request, observer) : void
+    + cancelReservation(request, observer) : void
+  }
+
+  class "MovieCatalogueGrpcService" as JavaMovieCatalogueGrpcService <<Java gRPC endpoint>> {
+    - movieService : MovieService
+    + listMovies(request, observer) : void
+  }
+
+  class "MovieProposalGrpcService" as JavaMovieProposalGrpcService <<Java gRPC endpoint>> {
+    - movieProposalService : MovieProposalService
+    + createMovieProposals(request, observer) : void
+  }
+
+  class "MovieVoteGrpcService" as JavaMovieVoteGrpcService <<Java gRPC endpoint>> {
+    - movieVoteService : MovieVoteService
+    + getOpenMovieProposals(request, observer) : void
+    + submitVote(request, observer) : void
+    + getVotingResults(request, observer) : void
+  }
+
+  class "VotingResultsGrpcService" as JavaVotingResultsGrpcService <<Java gRPC endpoint>> {
+    - votingResultsService : VotingResultsService
+    + getAllVotingResults(request, observer) : void
+  }
+
+  class "ScreeningService" as JavaScreeningService <<Java @Service>> {
+    - screeningRepository : ScreeningRepository
+    - movieService : MovieService
+    + listScreenings() : List<ScreeningEntity>
+    + createScreening(movieId, startTime, room)
+  }
+
+  class "ReservationService" as JavaReservationService <<Java @Service>> {
     - screeningRepository : ScreeningRepository
     - reservationRepository : ReservationRepository
-    + listScreenings()
-    + createScreening(request)
-    + createReservation(request)
-    + getReservedSeats(request)
+    - clock : Clock
+    + createReservation(screeningId, seat, firstName, lastName, email)
+    + getReservationsForScreening(screeningId)
+    + getReservationsForStudent(email)
+    + cancelReservation(reservationId, email) : void
+  }
+
+  class "MovieService" as JavaMovieService <<Java @Service>> {
+    - movieRepository : MovieRepository
+    + listMovies() : List<MovieEntity>
+    + requireMovie(movieId) : MovieEntity
+  }
+
+  class "MovieProposalService" as JavaMovieProposalService <<Java @Service>> {
+    - movieProposalRepository : MovieProposalRepository
+    - movieVotingSessionRepository : MovieVotingSessionRepository
+    - screeningRepository : ScreeningRepository
+    - movieService : MovieService
+    + createAndPublishProposals(screeningId, proposals)
+  }
+
+  class "MovieVoteService" as JavaMovieVoteService <<Java @Service>> {
+    - movieVoteRepository : MovieVoteRepository
+    - movieProposalRepository : MovieProposalRepository
+    - movieVotingSessionRepository : MovieVotingSessionRepository
+    + getVotingResults(votingSessionId) : List<VotingResult>
+    + getOpenMovieProposals() : List<VotingResult>
+    + submitVote(movieProposalId, studentEmail) : List<VotingResult>
+  }
+
+  class "VotingResultsService" as JavaVotingResultsService <<Java @Service>> {
+    - movieVotingSessionRepository : MovieVotingSessionRepository
+    - movieVoteService : MovieVoteService
+    + getAllVotingResults() : List<VotingSessionResult>
   }
 
   interface "ScreeningRepository" as ScreeningRepository <<Spring Data>> {
   }
 
   interface "ReservationRepository" as ReservationRepository <<Spring Data>> {
-    + findByScreening_IdOrderByIdAsc(screeningId : Long) : List<ReservationEntity>
-    + existsByScreening_IdAndSeatNumber(screeningId : Long, seatNumber : String) : boolean
-    + existsByScreening_IdAndStudentEmail(screeningId : Long, studentEmail : String) : boolean
+    + findByScreening_IdOrderByIdAsc(screeningId)
+    + findByStudentEmailOrderByIdAsc(email)
+    + existsByScreening_IdAndSeatNumber(screeningId, seat)
+    + existsByScreening_IdAndStudentEmail(screeningId, email)
+    + removeByIdAndStudentEmail(reservationId, email)
+  }
+
+  interface "MovieRepository" as MovieRepository <<Spring Data>> {
+    + findAllByOrderByTitleAsc() : List<MovieEntity>
+    + findById(movieId) : Optional<MovieEntity>
+  }
+
+  interface "MovieVotingSessionRepository" as MovieVotingSessionRepository <<Spring Data>> {
+    + existsByScreening_Id(screeningId) : boolean
+    + existsById(votingSessionId) : boolean
+    + findByStatusOrderByScreening_StartTimeAsc(status)
+    + findAllByOrderByScreening_StartTimeDesc()
+  }
+
+  interface "MovieProposalRepository" as MovieProposalRepository <<Spring Data>> {
+    + findByVotingSession_IdOrderByPositionAsc(votingSessionId)
+    + findById(proposalId) : Optional<MovieProposalEntity>
+  }
+
+  interface "MovieVoteRepository" as MovieVoteRepository <<Spring Data>> {
+    + existsByVotingSession_IdAndStudentEmail(votingSessionId, email)
+    + countByMovieProposal_Id(movieProposalId) : long
+    + saveAndFlush(vote) : MovieVoteEntity
   }
 
   class "ScreeningEntity" as ScreeningEntity <<@Entity>> {
     - id : Long
     - movieTitle : String
+    - movie : MovieEntity
     - startTime : LocalDateTime
     - room : String
     + getId() : Long
     + getMovieTitle() : String
     + getStartTime() : LocalDateTime
     + getRoom() : String
+  }
+
+  class "MovieEntity" as MovieEntity <<@Entity>> {
+    - id : Long
+    - title : String
+    + getId() : Long
+    + getTitle() : String
   }
 
   class "ReservationEntity" as ReservationEntity <<@Entity>> {
@@ -149,30 +513,142 @@ package "Java Backend\n«CinemaApplication»" as Backend {
     + getSeatNumber() : String
     + getStudentEmail() : String
   }
+
+  class "MovieVotingSessionEntity" as MovieVotingSessionEntity <<@Entity>> {
+    - id : Long
+    - screening : ScreeningEntity
+    - status : String
+    + getId() : Long
+    + getScreening() : ScreeningEntity
+    + getStatus() : String
+  }
+
+  class "MovieProposalEntity" as MovieProposalEntity <<@Entity>> {
+    - id : Long
+    - votingSession : MovieVotingSessionEntity
+    - movie : MovieEntity
+    - description : String
+    - position : int
+    + getId() : Long
+    + getMovieId() : Long
+    + getMovieTitle() : String
+    + getDescription() : String
+    + getPosition() : int
+  }
+
+  class "MovieVoteEntity" as MovieVoteEntity <<@Entity>> {
+    - id : Long
+    - votingSession : MovieVotingSessionEntity
+    - movieProposal : MovieProposalEntity
+    - studentEmail : String
+    + getId() : Long
+    + getVotingSession() : MovieVotingSessionEntity
+    + getMovieProposal() : MovieProposalEntity
+    + getStudentEmail() : String
+  }
 }
 
-' ------------------------------------------------------------------ client
-' --------------------------------------------------------------- client/API
+' ------------------------------------------------------------- client
 Home ..> ScreeningsController : «HTTP GET api/screenings»
 CreateScreening ..> ScreeningsController : «HTTP POST api/screenings»
+CreateScreening ..> MoviesController : «HTTP GET api/movies»
 ReserveSeat ..> ScreeningsController : «HTTP GET api/screenings»
-ReserveSeat ..> ReservationsController : «HTTP»
+ReserveSeat ..> ReservationsController : «HTTP GET + POST\napi/screenings/{id}/reservations»
+CancelReservation ..> ReservationsController : «HTTP GET api/reservations/{email}\nHTTP DELETE api/reservations/{id}»
+MovieProposals ..> VotingSessionsController : «HTTP GET api/voting-sessions»
+VoteForMovie ..> VotingSessionsController : «HTTP GET api/voting-sessions\nHTTP POST api/voting-sessions/{id}/votes»
+CreateMovieProposals ..> VotingSessionsController : «HTTP POST api/voting-sessions»
+CreateMovieProposals ..> ScreeningsController : «HTTP GET api/screenings»
+CreateMovieProposals ..> MoviesController : «HTTP GET api/movies»
+VotingResults ..> VotingSessionsController : «HTTP GET api/voting-sessions»
+
+Home ..> ScreeningDto : «reads»
+ReserveSeat ..> ReservationFormModel
+ReserveSeat ..> ReservationConfirmationService
+ReservationConfirmationService ..> ReservationConfirmationDto : «creates»
+ReservationConfirmationService ..> ReservationResult : «creates»
+CreateScreening ..> ScreeningForm
+CancelReservation ..> CancelReservationForm
+CancelReservation ..> StudentReservationDto : «reads»
+MovieProposals ..> VotingSessionDto : «reads»
+VoteForMovie ..> VoteForm
+VoteForMovie ..> VotingSessionDto : «reads»
+CreateMovieProposals ..> CreateProposalsForm
+CreateProposalsForm "1" *-- "3" MovieProposalInput : proposals
+VotingResults ..> VotingStatistics
+VoteForMovie ..> VotingStatistics
+VotingStatistics ..> MovieProposalDto : «reads»
+
+' ------------------------------------------------------------- client / API
+IScreeningService <|.. ApiScreeningGrpcService
+IReservationService <|.. ReservationGrpcService
+IMovieService <|.. MovieCatalogueGrpcService
+IMovieProposalService <|.. MovieProposalGrpcService
+IMovieVoteService <|.. MovieVoteGrpcService
+IVotingResultsService <|.. VotingResultsGrpcService
 
 ' -------------------------------------------------------------------- API
 ScreeningsController "1" --> "1" IScreeningService : screeningService
 ReservationsController "1" --> "1" IReservationService : reservationService
-IScreeningService <|.. ApiScreeningGrpcService
-IReservationService <|.. ReservationGrpcService
+MoviesController "1" --> "1" IMovieService : movieService
+VotingSessionsController "1" --> "1" IMovieProposalService : movieProposalService
+VotingSessionsController "1" --> "1" IMovieVoteService : movieVoteService
+VotingSessionsController "1" --> "1" IVotingResultsService : votingResultsService
+MovieVotesController "1" --> "1" IMovieVoteService : movieVoteService
+
+ScreeningsController ..> CreateScreeningRequestDto : «binds»
+ReservationsController ..> CreateReservationRequestDto : «binds»
+VotingSessionsController ..> CreateVotingSessionRequestDto : «binds»
+VotingSessionsController ..> SubmitVoteRequestDto : «binds»
+VotingSessionsController ..> VotingResultDto : «returns»
+MovieVotesController ..> SubmitVoteRequestDto : «binds»
+MovieVotesController ..> VotingResultDto : «returns»
+CreateVotingSessionRequestDto "1" *-- "3" CreateMovieProposalDto : proposals
 
 ' ------------------------------------------------------------ API / backend
-ApiScreeningGrpcService ..> JavaScreeningGrpcService : «gRPC :9090»
-ReservationGrpcService ..> JavaScreeningGrpcService : «gRPC :9090»
+ApiScreeningGrpcService ..> JavaScreeningGrpcService : «gRPC :9090 ListScreenings\nCreateScreening»
+ReservationGrpcService ..> JavaScreeningGrpcService : «gRPC :9090 CreateReservation\nGetReservedSeats\nGetReservationsByEmail\nCancelReservation»
+MovieCatalogueGrpcService ..> JavaMovieCatalogueGrpcService : «gRPC :9090 ListMovies»
+MovieProposalGrpcService ..> JavaMovieProposalGrpcService : «gRPC :9090 CreateMovieProposals»
+MovieVoteGrpcService ..> JavaMovieVoteGrpcService : «gRPC :9090 GetOpenMovieProposals\nSubmitVote\nGetVotingResults»
+VotingResultsGrpcService ..> JavaVotingResultsGrpcService : «gRPC :9090 GetAllVotingResults»
 
 ' ----------------------------------------------------------------- backend
-JavaScreeningGrpcService "1" --> "1" ScreeningRepository : screeningRepository
-JavaScreeningGrpcService "1" --> "1" ReservationRepository : reservationRepository
+JavaScreeningGrpcService "1" --> "1" JavaScreeningService : screeningService
+JavaScreeningGrpcService "1" --> "1" JavaReservationService : reservationService
+JavaMovieCatalogueGrpcService "1" --> "1" JavaMovieService : movieService
+JavaMovieProposalGrpcService "1" --> "1" JavaMovieProposalService : movieProposalService
+JavaMovieVoteGrpcService "1" --> "1" JavaMovieVoteService : movieVoteService
+JavaVotingResultsGrpcService "1" --> "1" JavaVotingResultsService : votingResultsService
+
+JavaScreeningService "1" --> "1" ScreeningRepository : screeningRepository
+JavaScreeningService "1" --> "1" JavaMovieService : movieService
+JavaReservationService "1" --> "1" ScreeningRepository : screeningRepository
+JavaReservationService "1" --> "1" ReservationRepository : reservationRepository
+JavaMovieService "1" --> "1" MovieRepository : movieRepository
+JavaMovieProposalService "1" --> "1" MovieProposalRepository : movieProposalRepository
+JavaMovieProposalService "1" --> "1" MovieVotingSessionRepository : movieVotingSessionRepository
+JavaMovieProposalService "1" --> "1" ScreeningRepository : screeningRepository
+JavaMovieProposalService "1" --> "1" JavaMovieService : movieService
+JavaMovieVoteService "1" --> "1" MovieVoteRepository : movieVoteRepository
+JavaMovieVoteService "1" --> "1" MovieProposalRepository : movieProposalRepository
+JavaMovieVoteService "1" --> "1" MovieVotingSessionRepository : movieVotingSessionRepository
+JavaVotingResultsService "1" --> "1" MovieVotingSessionRepository : movieVotingSessionRepository
+JavaVotingResultsService "1" --> "1" JavaMovieVoteService : movieVoteService
+
 ScreeningRepository "1" -- "0..*" ScreeningEntity : manages
+MovieRepository "1" -- "0..*" MovieEntity : manages
 ReservationRepository "1" -- "0..*" ReservationEntity : manages
+MovieVotingSessionRepository "1" -- "0..*" MovieVotingSessionEntity : manages
+MovieProposalRepository "1" -- "0..*" MovieProposalEntity : manages
+MovieVoteRepository "1" -- "0..*" MovieVoteEntity : manages
+
+ScreeningEntity "0..*" --> "0..1" MovieEntity : movie
 ReservationEntity "0..*" --> "1" ScreeningEntity : screening
+MovieVotingSessionEntity "0..1" --> "1" ScreeningEntity : screening
+MovieProposalEntity "0..*" --> "1" MovieVotingSessionEntity : votingSession
+MovieProposalEntity "0..*" --> "1" MovieEntity : movie
+MovieVoteEntity "0..*" --> "1" MovieVotingSessionEntity : votingSession
+MovieVoteEntity "0..*" --> "1" MovieProposalEntity : movieProposal
 
 @enduml
