@@ -1,0 +1,273 @@
+﻿@page "/admin/reservations"
+@namespace CinemaClient.Components.Pages.Admin
+@rendermode InteractiveServer
+@using System.Net
+@inject IHttpClientFactory HttpClientFactory
+
+<PageTitle>Screenings and reservations</PageTitle>
+<h1>Screenings and reservations</h1>
+<p>Choose a screening to see the reservations the students made for it.</p>
+
+@if (isLoadingScreenings)
+{
+    <p>Loading the screenings...</p>
+}
+else if (!string.IsNullOrEmpty(screeningsError))
+{
+    <div class="alert alert-danger" role="alert">@screeningsError</div>
+    <button type="button" class="btn btn-secondary btn-sm" @onclick="LoadScreeningsAsync">
+        Try again
+    </button>
+}
+else if (screenings.Count == 0)
+{
+    <div class="alert alert-info" role="alert">
+        No screenings have been scheduled yet, so there are no reservations to review.
+    </div>
+    <a class="btn btn-outline-secondary btn-sm" href="admin/screenings/create">
+        Create a screening
+    </a>
+}
+else
+{
+    <div class="mb-4" style="max-width: 44rem;">
+        <label class="form-label" for="screening">Screening</label>
+        <select id="screening" class="form-select" @onchange="OnScreeningChanged">
+            <option value="">-- select a screening --</option>
+            @foreach (ScreeningDto screening in screenings)
+            {
+                <option value="@screening.Id" selected="@(selectedScreeningId == screening.Id)">
+                    @screening.DisplayDate at @screening.DisplayTime - @screening.MovieTitle (@screening.Room)
+                </option>
+            }
+        </select>
+    </div>
+
+    @if (selectedScreening is null)
+    {
+        <p class="text-muted">Select a screening above to load its reservations.</p>
+    }
+    else
+    {
+        <section class="card mb-4" @key="selectedScreening.Id">
+            <div class="card-header">
+                <h2 class="h5 mb-0">@selectedScreening.MovieTitle</h2>
+            </div>
+
+            <div class="card-body">
+                <dl class="row mb-0">
+                    <dt class="col-sm-3">Movie</dt>
+                    <dd class="col-sm-9">@selectedScreening.MovieTitle</dd>
+
+                    <dt class="col-sm-3">Date</dt>
+                    <dd class="col-sm-9">@selectedScreening.DisplayDate</dd>
+
+                    <dt class="col-sm-3">Start time</dt>
+                    <dd class="col-sm-9">@selectedScreening.DisplayTime</dd>
+
+                    <dt class="col-sm-3">Auditorium</dt>
+                    <dd class="col-sm-9">@selectedScreening.Room</dd>
+                </dl>
+            </div>
+        </section>
+
+        <h2 class="h5">Reservations</h2>
+
+        @if (isLoadingReservations)
+        {
+            <p>Loading the reservations...</p>
+        }
+        else if (!string.IsNullOrEmpty(reservationsError))
+        {
+            <div class="alert alert-danger" role="alert">@reservationsError</div>
+            <button type="button" class="btn btn-secondary btn-sm" @onclick="ReloadReservationsAsync">
+                Try again
+            </button>
+        }
+        else if (reservations.Count == 0)
+        {
+            <div class="alert alert-info" role="alert">
+                No student has reserved a seat for this screening yet.
+            </div>
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ReloadReservationsAsync">
+                Refresh
+            </button>
+        }
+        else
+        {
+            <p class="text-muted">@ReservationTotalLabel</p>
+
+            <table class="table table-sm align-middle">
+                <thead>
+                    <tr>
+                        <th scope="col">#</th>
+                        <th scope="col">Student email</th>
+                        <th scope="col">Seat</th>
+                        <th scope="col">Name</th>
+                    </tr>
+                </thead>
+
+                <tbody>
+                    @for (int index = 0; index < reservations.Count; index++)
+                    {
+                        StudentReservationDto reservation = reservations[index];
+
+                        <tr @key="reservation.Id">
+                            <td>@(index + 1)</td>
+                            <td>@reservation.StudentEmail</td>
+                            <td>@reservation.SeatNumber</td>
+                            <td>@reservation.FirstName @reservation.LastName</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+
+            <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ReloadReservationsAsync">
+                Refresh reservations
+            </button>
+        }
+    }
+}
+
+@code {
+    private List<ScreeningDto> screenings = new();
+    private List<StudentReservationDto> reservations = new();
+
+    private bool isLoadingScreenings = true;
+    private bool isLoadingReservations;
+
+    private string? screeningsError;
+    private string? reservationsError;
+
+    private long? selectedScreeningId;
+    private ScreeningDto? selectedScreening;
+
+    private string ReservationTotalLabel =>
+        reservations.Count == 1
+            ? "1 reservation for this screening."
+            : $"{reservations.Count} reservations for this screening.";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadScreeningsAsync();
+    }
+
+    private async Task LoadScreeningsAsync()
+    {
+        isLoadingScreenings = true;
+        screeningsError = null;
+
+        try
+        {
+            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            using HttpResponseMessage response = await client.GetAsync("api/screenings");
+
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                screeningsError =
+                    "The screenings are currently unavailable because the data server is down. " +
+                    "Please try again.";
+                return;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                screeningsError = $"The screenings could not be loaded (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+
+            List<ScreeningDto> loaded =
+                await response.Content.ReadFromJsonAsync<List<ScreeningDto>>()
+                ?? new List<ScreeningDto>();
+
+            screenings = loaded.OrderBy(screening => screening.StartTimeValue).ToList();
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            screenings = new List<ScreeningDto>();
+            screeningsError = "The screenings could not be loaded. Is the Cinema API running?";
+        }
+        finally
+        {
+            isLoadingScreenings = false;
+        }
+    }
+
+    private async Task OnScreeningChanged(ChangeEventArgs change)
+    {
+        selectedScreeningId =
+            long.TryParse(change.Value?.ToString(), out long screeningId) && screeningId > 0
+                ? screeningId
+                : null;
+
+        selectedScreening = screenings.FirstOrDefault(
+            screening => screening.Id == selectedScreeningId);
+
+        reservations = new List<StudentReservationDto>();
+        reservationsError = null;
+
+        if (selectedScreening is not null)
+        {
+            await LoadReservationsAsync(selectedScreening.Id);
+        }
+    }
+
+    private Task ReloadReservationsAsync() =>
+        selectedScreening is null
+            ? Task.CompletedTask
+            : LoadReservationsAsync(selectedScreening.Id);
+
+    private async Task LoadReservationsAsync(long screeningId)
+    {
+        isLoadingReservations = true;
+        reservationsError = null;
+
+        try
+        {
+            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            using HttpResponseMessage response =
+                await client.GetAsync($"api/screenings/{screeningId}/reservations");
+
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                reservationsError =
+                    "The reservations are currently unavailable because the data server is down. " +
+                    "Please try again.";
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                reservationsError =
+                    "This screening does not exist any more. Please refresh the page.";
+                return;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                reservationsError =
+                    $"The reservations could not be loaded (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+
+            List<StudentReservationDto> loaded =
+                await response.Content.ReadFromJsonAsync<List<StudentReservationDto>>()
+                ?? new List<StudentReservationDto>();
+
+            reservations = loaded
+                .OrderBy(reservation => reservation.SeatNumber, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            reservations = new List<StudentReservationDto>();
+            reservationsError = "The reservations could not be loaded. Is the Cinema API running?";
+        }
+        finally
+        {
+            isLoadingReservations = false;
+        }
+    }
+}
