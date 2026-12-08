@@ -1,0 +1,255 @@
+﻿@page "/admin/screenings/cancel"
+@namespace CinemaClient.Components.Pages.Admin
+@rendermode InteractiveServer
+@using System.Net
+@inject IHttpClientFactory HttpClientFactory
+
+<PageTitle>Cancel screening</PageTitle>
+<h1>Cancel screening</h1>
+<p>Cancel a scheduled screening. The students are told the screening is no longer taking place.</p>
+
+@if (isLoading)
+{
+    <p>Loading the screenings...</p>
+}
+else if (!string.IsNullOrEmpty(loadError))
+{
+    <div class="alert alert-danger" role="alert">@loadError</div>
+    <button type="button" class="btn btn-secondary btn-sm" @onclick="LoadAsync">Try again</button>
+}
+else if (screenings.Count == 0)
+{
+    <div class="alert alert-info" role="alert">
+        No screenings have been scheduled, so there is nothing to cancel.
+    </div>
+    <a class="btn btn-outline-secondary btn-sm" href="admin/screenings/create">Create a screening</a>
+}
+else
+{
+    @if (!string.IsNullOrEmpty(successMessage))
+    {
+        <div class="alert alert-success" role="status">@successMessage</div>
+    }
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger" role="alert">@errorMessage</div>
+    }
+
+    <table class="table table-sm align-middle">
+        <thead>
+            <tr>
+                <th scope="col">Movie</th>
+                <th scope="col">Date</th>
+                <th scope="col">Start time</th>
+                <th scope="col">Auditorium</th>
+                <th scope="col" class="text-end">Action</th>
+            </tr>
+        </thead>
+
+        <tbody>
+            @foreach (ScreeningDto screening in screenings)
+            {
+                <tr @key="screening.Id">
+                    <td>@screening.MovieTitle</td>
+                    <td>@screening.DisplayDate</td>
+                    <td>@screening.DisplayTime</td>
+                    <td>@screening.Room</td>
+                    <td class="text-end">
+                        <button type="button" class="btn btn-outline-danger btn-sm"
+                                disabled="@(isCancelling || pending is not null)"
+                                @onclick="() => AskCancel(screening)">
+                            Cancel screening
+                        </button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+
+    @if (pending is not null)
+    {
+        <div class="border border-danger rounded p-3 mb-3"
+             role="alertdialog"
+             aria-label="Confirm screening cancellation">
+            <p class="mb-2"><strong>Cancel this screening?</strong></p>
+
+            <p class="mb-3">
+                Screening #@pending.Id - <strong>@pending.MovieTitle</strong> on
+                <strong>@pending.DisplayDate</strong> at <strong>@pending.DisplayTime</strong>
+                in <strong>@pending.Room</strong> will be cancelled and removed from the
+                list of screenings. This cannot be undone.
+            </p>
+
+            <div class="d-flex gap-2">
+                <button type="button" class="btn btn-danger"
+                        disabled="@isCancelling" @onclick="ConfirmCancelAsync">
+                    @(isCancelling ? "Cancelling..." : "Yes, cancel this screening")
+                </button>
+
+                <button type="button" class="btn btn-outline-secondary"
+                        disabled="@isCancelling" @onclick="KeepScreening">
+                    Keep the screening
+                </button>
+            </div>
+        </div>
+    }
+}
+
+@code {
+    private List<ScreeningDto> screenings = new();
+
+    private ScreeningDto? pending;
+
+    private bool isLoading = true;
+    private bool isCancelling;
+
+    private string? loadError;
+    private string? successMessage;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        loadError = null;
+
+        try
+        {
+            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            using HttpResponseMessage response = await client.GetAsync("api/screenings");
+
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                loadError =
+                    "The screenings are currently unavailable because the data server is down. " +
+                    "Please try again.";
+                return;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                loadError = $"The screenings could not be loaded (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+
+            List<ScreeningDto> loaded =
+                await response.Content.ReadFromJsonAsync<List<ScreeningDto>>()
+                ?? new List<ScreeningDto>();
+
+            screenings = loaded.OrderBy(screening => screening.StartTimeValue).ToList();
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            screenings = new List<ScreeningDto>();
+            loadError = "The screenings could not be loaded. Is the Cinema API running?";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void AskCancel(ScreeningDto screening)
+    {
+        pending = screening;
+        successMessage = null;
+        errorMessage = null;
+    }
+
+    private void KeepScreening() => pending = null;
+
+    private async Task ConfirmCancelAsync()
+    {
+        if (pending is not { } screening)
+        {
+            return;
+        }
+
+        isCancelling = true;
+        errorMessage = null;
+        successMessage = null;
+
+        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+
+        try
+        {
+            using HttpResponseMessage response =
+                await client.DeleteAsync($"api/screenings/{screening.Id}");
+
+            if (response.IsSuccessStatusCode)
+            {
+                successMessage =
+                    $"Screening #{screening.Id} - {screening.MovieTitle} on " +
+                    $"{screening.DisplayDate} at {screening.DisplayTime} in {screening.Room} " +
+                    "was cancelled.";
+
+                pending = null;
+
+                await LoadAsync();
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                errorMessage = "This screening does not exist any more. The list was refreshed.";
+                pending = null;
+                await LoadAsync();
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                errorMessage = await ReadApiErrorAsync(response)
+                               ?? "This screening cannot be cancelled because it already has reservations.";
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                errorMessage =
+                    "The screening could not be cancelled because the data server is unavailable. " +
+                    "Please try again.";
+                return;
+            }
+
+            errorMessage = await ReadApiErrorAsync(response)
+                           ?? $"The screening could not be cancelled (HTTP {(int)response.StatusCode}).";
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            errorMessage =
+                "The screening could not be cancelled because the Cinema API is unavailable. " +
+                "Please try again.";
+        }
+        finally
+        {
+            isCancelling = false;
+        }
+    }
+
+    private static async Task<string?> ReadApiErrorAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            ApiError? error = await response.Content.ReadFromJsonAsync<ApiError>();
+
+            return string.IsNullOrWhiteSpace(error?.Error) ? null : error.Error;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private sealed class ApiError
+    {
+        public string? Error { get; set; }
+    }
+}
