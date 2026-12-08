@@ -1,6 +1,6 @@
 ﻿namespace CinemaClient.Models;
 
-public class Auditorium
+public static class Auditorium
 {
     public const string Name = "Auditorium 2";
     public const int RowCount = 10;

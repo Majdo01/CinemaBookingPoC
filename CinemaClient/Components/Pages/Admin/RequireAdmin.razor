@@ -1,0 +1,48 @@
+﻿@namespace CinemaClient.Components
+@using CinemaClient.Services
+@inject AdminSession Session
+@inject NavigationManager Navigation
+
+@if (!Session.IsSignedIn)
+{
+    <div class="alert alert-warning" role="alert">
+        <p class="mb-2">You must sign in as an administrator to use this page.</p>
+
+        <button type="button" class="btn btn-primary btn-sm" @onclick="GoToLogin">
+            Sign in
+        </button>
+    </div>
+}
+else
+{
+    <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom">
+        <span class="text-muted small">Signed in as @Session.Email</span>
+
+        <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Logout">
+            Log out
+        </button>
+    </div>
+
+    @ChildContent
+}
+
+@code {
+    [Parameter]
+    public RenderFragment? ChildContent { get; set; }
+
+    private void GoToLogin()
+    {
+        string returnUrl = Navigation.ToBaseRelativePath(Navigation.Uri);
+
+        Navigation.NavigateTo(
+            string.IsNullOrWhiteSpace(returnUrl)
+                ? "admin/login"
+                : $"admin/login?returnUrl={Uri.EscapeDataString(returnUrl)}");
+    }
+
+    private void Logout()
+    {
+        Session.SignOut();
+        Navigation.NavigateTo("admin/login");
+    }
+}

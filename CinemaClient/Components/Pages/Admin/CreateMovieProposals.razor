@@ -5,6 +5,7 @@
 @using CinemaClient.Models
 @inject IHttpClientFactory HttpClientFactory
 @inject NavigationManager Navigation
+<RequireAdmin>
 
 <PageTitle>Create movie proposals</PageTitle>
 <h1>Create movie proposals</h1>
@@ -176,6 +177,7 @@ else
         }
     }
 }
+</RequireAdmin>
 
 @code {
     private CreateProposalsForm form = new();

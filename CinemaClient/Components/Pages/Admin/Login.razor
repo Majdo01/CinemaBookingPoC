@@ -1,0 +1,194 @@
+﻿@page "/admin/login"
+@namespace CinemaClient.Components.Pages.Admin
+@rendermode InteractiveServer
+@using System.Net
+@using CinemaClient.Services
+@inject IHttpClientFactory HttpClientFactory
+@inject AdminSession Session
+@inject NavigationManager Navigation
+
+<PageTitle>Administrator login</PageTitle>
+<h1>Administrator login</h1>
+
+@if (Session.IsSignedIn)
+{
+    <div class="alert alert-success" role="status">
+        You are signed in as <strong>@Session.Email</strong>.
+    </div>
+
+    <div class="d-flex gap-2">
+        <button type="button" class="btn btn-primary" @onclick="ContinueToAdminPages">
+            Continue
+        </button>
+
+        <button type="button" class="btn btn-outline-secondary" @onclick="Logout">
+            Log out
+        </button>
+    </div>
+}
+else
+{
+    <p>Sign in with the administrator account to manage the cinema.</p>
+
+    @if (!string.IsNullOrEmpty(successMessage))
+    {
+        <div class="alert alert-success" role="status">@successMessage</div>
+    }
+
+    @if (!string.IsNullOrEmpty(errorMessage))
+    {
+        <div class="alert alert-danger" role="alert">@errorMessage</div>
+    }
+
+    <EditForm Model="form" FormName="adminLogin" OnValidSubmit="SignInAsync">
+        <DataAnnotationsValidator />
+        <ValidationSummary class="alert alert-danger" />
+
+        <div class="mb-3" style="max-width: 28rem;">
+            <label class="form-label" for="email">Email</label>
+            <InputText id="email"
+                       type="email"
+                       class="form-control"
+                       autocomplete="username"
+                       disabled="@isSigningIn"
+                       @bind-Value="form.Email" />
+            <ValidationMessage For="() => form.Email" />
+        </div>
+
+        <div class="mb-3" style="max-width: 28rem;">
+            <label class="form-label" for="password">Password</label>
+            <InputText id="password"
+                       type="password"
+                       class="form-control"
+                       autocomplete="current-password"
+                       disabled="@isSigningIn"
+                       @bind-Value="form.Password" />
+            <ValidationMessage For="() => form.Password" />
+        </div>
+
+        <button type="submit" class="btn btn-primary" disabled="@isSigningIn">
+            @(isSigningIn ? "Signing in..." : "Sign in")
+        </button>
+    </EditForm>
+}
+
+@code {
+    private AdminLoginForm form = new();
+
+    private bool isSigningIn;
+    private string? successMessage;
+    private string? errorMessage;
+
+    [SupplyParameterFromQuery(Name = "returnUrl")]
+    public string? ReturnUrl { get; set; }
+
+    private async Task SignInAsync()
+    {
+        isSigningIn = true;
+        successMessage = null;
+        errorMessage = null;
+
+        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+
+        try
+        {
+            var payload = new
+            {
+                email = form.Email.Trim(),
+                password = form.Password
+            };
+
+            using HttpResponseMessage response =
+                await client.PostAsJsonAsync("api/auth/login", payload);
+
+            if (response.IsSuccessStatusCode)
+            {
+                AdminLoginResponse? signedIn =
+                    await response.Content.ReadFromJsonAsync<AdminLoginResponse>();
+
+                if (signedIn is null || string.IsNullOrWhiteSpace(signedIn.Token))
+                {
+                    errorMessage =
+                        "The administrator account was accepted, but the sign-in answer could not be read. " +
+                        "Please try again.";
+                    return;
+                }
+
+                Session.SignIn(
+                    string.IsNullOrWhiteSpace(signedIn.Email) ? form.Email.Trim() : signedIn.Email!,
+                    signedIn.Token!);
+
+                form = new AdminLoginForm();
+
+                if (!string.IsNullOrWhiteSpace(ReturnUrl))
+                {
+                    Navigation.NavigateTo(ReturnUrl);
+                    return;
+                }
+
+                successMessage = "Signed in successfully.";
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+            {
+                errorMessage = "The email or the password is incorrect.";
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                errorMessage =
+                    "You cannot sign in because the data server is unavailable. Please try again.";
+                return;
+            }
+
+            errorMessage = await ReadApiErrorAsync(response)
+                           ?? $"You could not be signed in (HTTP {(int)response.StatusCode}).";
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            errorMessage = "You could not be signed in because the Cinema API is unavailable. Please try again.";
+        }
+        finally
+        {
+            isSigningIn = false;
+        }
+    }
+
+    private void ContinueToAdminPages() => Navigation.NavigateTo("admin/reservations");
+
+    private void Logout()
+    {
+        Session.SignOut();
+        successMessage = "You have been signed out.";
+        errorMessage = null;
+    }
+
+    private static async Task<string?> ReadApiErrorAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            ApiError? error = await response.Content.ReadFromJsonAsync<ApiError>();
+
+            return string.IsNullOrWhiteSpace(error?.Error) ? null : error.Error;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private sealed class ApiError
+    {
+        public string? Error { get; set; }
+    }
+
+    private sealed class AdminLoginResponse
+    {
+        public string? Email { get; set; }
+
+        public string? Token { get; set; }
+    }
+}

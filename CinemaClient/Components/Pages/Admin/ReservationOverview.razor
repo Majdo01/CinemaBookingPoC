@@ -3,7 +3,7 @@
 @rendermode InteractiveServer
 @using System.Net
 @inject IHttpClientFactory HttpClientFactory
-
+<RequireAdmin>
 <PageTitle>Screenings and reservations</PageTitle>
 <h1>Screenings and reservations</h1>
 <p>Choose a screening to see the reservations the students made for it.</p>
@@ -128,6 +128,7 @@ else
         }
     }
 }
+</RequireAdmin>
 
 @code {
     private List<ScreeningDto> screenings = new();

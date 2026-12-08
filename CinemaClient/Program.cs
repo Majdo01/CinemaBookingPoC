@@ -16,6 +16,7 @@ builder.Services.AddHttpClient("CinemaApi", client =>
 });
 
 builder.Services.AddScoped<ReservationConfirmationService>();
+builder.Services.AddScoped<AdminSession>();
 
 var app = builder.Build();
 

@@ -4,6 +4,8 @@
 @using System.Net
 @inject IHttpClientFactory HttpClientFactory
 
+<RequireAdmin>
+
 <PageTitle>Voting results</PageTitle>
 <h1>Voting results</h1>
 <p>Review how many votes each published movie proposal has received.</p>
@@ -60,6 +62,7 @@ else
         </section>
     }
 }
+</RequireAdmin>
 
 @code {
     private List<VotingSessionDto> sessions = new();
