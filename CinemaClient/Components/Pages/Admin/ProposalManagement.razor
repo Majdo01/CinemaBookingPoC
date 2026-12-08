@@ -1,0 +1,404 @@
+﻿@page "/admin/movie-proposals"
+@namespace CinemaClient.Components.Pages.Admin
+@rendermode InteractiveServer
+@using System.Net
+@inject IHttpClientFactory HttpClientFactory
+
+<PageTitle>Manage movie proposals</PageTitle>
+
+<RequireAdmin>
+    <h1>Manage movie proposals</h1>
+    <p>
+        Every voting session with the movie proposals it contains. An outdated
+        proposal can be removed and a voting session can be closed.
+    </p>
+
+    @if (isLoading)
+    {
+        <p>Loading the movie proposals...</p>
+    }
+    else if (!string.IsNullOrEmpty(errorMessage) && sessions.Count == 0)
+    {
+        <div class="alert alert-danger" role="alert">@errorMessage</div>
+        <button type="button" class="btn btn-secondary btn-sm" @onclick="LoadAsync">Try again</button>
+    }
+    else if (sessions.Count == 0)
+    {
+        <div class="alert alert-info" role="alert">
+            No voting sessions have been published, so there are no movie proposals to manage.
+        </div>
+        <a class="btn btn-outline-secondary btn-sm" href="admin/movie-proposals/create">
+            Create movie proposals
+        </a>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(successMessage))
+        {
+            <div class="alert alert-success" role="status">@successMessage</div>
+        }
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger" role="alert">@errorMessage</div>
+        }
+
+        <button type="button" class="btn btn-outline-secondary btn-sm mb-3"
+                disabled="@(isWorking || pending is not null)" @onclick="LoadAsync">
+            Refresh
+        </button>
+
+        @foreach (VotingSessionDto session in sessions)
+        {
+            <section class="card mb-4" @key="session.Id">
+                <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <h2 class="h5 mb-0">@session.DisplayDate at @session.DisplayTime</h2>
+                        <span class="text-muted">@session.Room - voting session #@session.Id</span>
+                    </div>
+
+                    <span class="@StatusClass(session.Status)">@StatusLabel(session.Status)</span>
+                </div>
+
+                <div class="card-body">
+                    @if (session.Proposals.Count == 0)
+                    {
+                        <p class="text-muted mb-0">This voting session has no movie proposals.</p>
+                    }
+                    else
+                    {
+                        <table class="table table-sm align-middle mb-3">
+                            <thead>
+                                <tr>
+                                    <th scope="col">#</th>
+                                    <th scope="col">Movie</th>
+                                    <th scope="col">Description</th>
+                                    <th scope="col">Status</th>
+                                    <th scope="col" class="text-end">Action</th>
+                                </tr>
+                            </thead>
+
+                            <tbody>
+                                @for (int index = 0; index < session.Proposals.Count; index++)
+                                {
+                                    MovieProposalDto proposal = session.Proposals[index];
+                                    string proposalStatus = EffectiveStatus(session, proposal);
+                                    bool isRemoved =
+                                        string.Equals(proposalStatus, "REMOVED", StringComparison.OrdinalIgnoreCase);
+
+                                    <tr @key="proposal.Id">
+                                        <td>@(index + 1)</td>
+                                        <td><strong>@proposal.MovieTitle</strong></td>
+                                        <td>@proposal.Description</td>
+                                        <td>
+                                            <span class="@StatusClass(proposalStatus)">@StatusLabel(proposalStatus)</span>
+                                        </td>
+                                        <td class="text-end">
+                                            @if (isRemoved)
+                                            {
+                                                <span class="text-muted small">Already removed</span>
+                                            }
+                                            else
+                                            {
+                                                <button type="button" class="btn btn-outline-danger btn-sm"
+                                                        disabled="@(isWorking || pending is not null)"
+                                                        @onclick="() => AskRemove(session, proposal)">
+                                                    Remove
+                                                </button>
+                                            }
+                                        </td>
+                                    </tr>
+                                }
+                            </tbody>
+                        </table>
+                    }
+
+                    @if (session.IsOpen)
+                    {
+                        <button type="button" class="btn btn-outline-secondary btn-sm"
+                                disabled="@(isWorking || pending is not null)"
+                                @onclick="() => AskClose(session)">
+                            Close voting session
+                        </button>
+                    }
+                    else
+                    {
+                        <p class="text-muted mb-0">
+                            Voting is closed for this screening, so no student can vote in it any more.
+                        </p>
+                    }
+                </div>
+            </section>
+        }
+
+        @if (pending is not null)
+        {
+            <div class="border border-danger rounded p-3 mb-3"
+                 role="alertdialog"
+                 aria-label="Confirm the action">
+                <p class="mb-2"><strong>@ConfirmationTitle</strong></p>
+
+                <p class="mb-3">@ConfirmationText</p>
+
+                <div class="d-flex gap-2">
+                    <button type="button" class="btn btn-danger"
+                            disabled="@isWorking" @onclick="ConfirmAsync">
+                        @(isWorking ? "Working..." : ConfirmationButton)
+                    </button>
+
+                    <button type="button" class="btn btn-outline-secondary"
+                            disabled="@isWorking" @onclick="CancelConfirmation">
+                        Keep everything as it is
+                    </button>
+                </div>
+            </div>
+        }
+    }
+</RequireAdmin>
+
+@code {
+    private List<VotingSessionDto> sessions = new();
+
+    private bool isLoading = true;
+    private bool isWorking;
+
+    private string? errorMessage;
+    private string? successMessage;
+
+    private PendingAction? pending;
+
+    private sealed record PendingAction(
+        bool CloseSession,
+        VotingSessionDto Session,
+        MovieProposalDto? Proposal);
+
+    private string ConfirmationTitle => pending is { CloseSession: true }
+        ? "Close this voting session?"
+        : "Remove this movie proposal?";
+
+    private string ConfirmationText
+    {
+        get
+        {
+            if (pending is null)
+            {
+                return string.Empty;
+            }
+
+            string slot =
+                $"{pending.Session.DisplayDate} at {pending.Session.DisplayTime}";
+
+            if (pending.CloseSession)
+            {
+                return $"The voting session for {slot} will be closed, so no student can vote in it any more. " +
+                       "The votes that were already recorded are kept.";
+            }
+
+            string title = pending.Proposal?.MovieTitle ?? "the movie proposal";
+
+            return $"\"{title}\" will be removed from the proposals for {slot}. " +
+                   "It can no longer be voted for.";
+        }
+    }
+
+    private string ConfirmationButton => pending is { CloseSession: true }
+        ? "Yes, close the voting session"
+        : "Yes, remove this proposal";
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        errorMessage = null;
+
+        try
+        {
+            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            using HttpResponseMessage response = await client.GetAsync("api/voting-sessions");
+
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                errorMessage =
+                    "The movie proposals are currently unavailable because the data server is down. " +
+                    "Please try again.";
+                return;
+            }
+
+            if (!response.IsSuccessStatusCode)
+            {
+                errorMessage =
+                    $"The movie proposals could not be loaded (HTTP {(int)response.StatusCode}).";
+                return;
+            }
+
+            List<VotingSessionDto> loaded =
+                await response.Content.ReadFromJsonAsync<List<VotingSessionDto>>()
+                ?? new List<VotingSessionDto>();
+
+            sessions = loaded.OrderByDescending(session => session.StartTimeValue).ToList();
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            sessions = new List<VotingSessionDto>();
+            errorMessage = "The movie proposals could not be loaded. Is the Cinema API running?";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void AskClose(VotingSessionDto session)
+    {
+        pending = new PendingAction(true, session, null);
+        successMessage = null;
+        errorMessage = null;
+    }
+
+    private void AskRemove(VotingSessionDto session, MovieProposalDto proposal)
+    {
+        pending = new PendingAction(false, session, proposal);
+        successMessage = null;
+        errorMessage = null;
+    }
+
+    private void CancelConfirmation() => pending = null;
+
+    private async Task ConfirmAsync()
+    {
+        if (pending is not { } action)
+        {
+            return;
+        }
+
+        isWorking = true;
+        errorMessage = null;
+        successMessage = null;
+
+        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+
+        try
+        {
+            HttpResponseMessage response = action.CloseSession
+                ? await client.PostAsync($"api/voting-sessions/{action.Session.Id}/close", content: null)
+                : await client.DeleteAsync($"api/movie-proposals/{action.Proposal!.Id}");
+
+            using (response)
+            {
+                if (response.IsSuccessStatusCode)
+                {
+                    successMessage = action.CloseSession
+                        ? $"The voting session for {action.Session.DisplayDate} at " +
+                          $"{action.Session.DisplayTime} was closed."
+                        : $"\"{action.Proposal!.MovieTitle}\" was removed from the proposals for " +
+                          $"{action.Session.DisplayDate} at {action.Session.DisplayTime}.";
+
+                    pending = null;
+                    await LoadAsync();
+                    return;
+                }
+
+                if (response.StatusCode == HttpStatusCode.NotFound)
+                {
+                    errorMessage = action.CloseSession
+                        ? "This voting session does not exist any more. The list was refreshed."
+                        : "This movie proposal does not exist any more. The list was refreshed.";
+
+                    pending = null;
+                    await LoadAsync();
+                    return;
+                }
+
+                if (response.StatusCode == HttpStatusCode.Conflict)
+                {
+                    errorMessage = await ReadApiErrorAsync(response)
+                                   ?? "The action is not allowed for this voting session any more.";
+                    return;
+                }
+
+                if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+                {
+                    errorMessage =
+                        "The action could not be completed because the data server is unavailable. " +
+                        "Please try again.";
+                    return;
+                }
+
+                errorMessage = await ReadApiErrorAsync(response)
+                               ?? $"The action could not be completed (HTTP {(int)response.StatusCode}).";
+            }
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            errorMessage =
+                "The action could not be completed because the Cinema API is unavailable. Please try again.";
+        }
+        finally
+        {
+            isWorking = false;
+        }
+    }
+    
+    private static string EffectiveStatus(VotingSessionDto session, MovieProposalDto proposal) =>
+        string.IsNullOrWhiteSpace(proposal.Status) ? session.Status : proposal.Status;
+
+    private static string StatusLabel(string status)
+    {
+        if (string.Equals(status, "OPEN", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Open";
+        }
+
+        if (string.Equals(status, "CLOSED", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Closed";
+        }
+
+        if (string.Equals(status, "REMOVED", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Removed";
+        }
+
+        return string.IsNullOrWhiteSpace(status) ? "Unknown" : status;
+    }
+
+    private static string StatusClass(string status)
+    {
+        if (string.Equals(status, "OPEN", StringComparison.OrdinalIgnoreCase))
+        {
+            return "badge text-bg-success";
+        }
+
+        if (string.Equals(status, "REMOVED", StringComparison.OrdinalIgnoreCase))
+        {
+            return "badge text-bg-danger";
+        }
+
+        return "badge text-bg-secondary";
+    }
+
+    private static async Task<string?> ReadApiErrorAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            ApiError? error = await response.Content.ReadFromJsonAsync<ApiError>();
+
+            return string.IsNullOrWhiteSpace(error?.Error) ? null : error.Error;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private sealed class ApiError
+    {
+        public string? Error { get; set; }
+    }
+}

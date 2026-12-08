@@ -18,4 +18,7 @@ public sealed class MovieProposalDto
     
     [JsonPropertyName("voteCount")]
     public int VoteCount { get; set; }
+    
+    [JsonPropertyName("status")]
+    public string Status { get; set; } = string.Empty;
 }
