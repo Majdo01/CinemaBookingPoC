@@ -66,4 +66,11 @@ public class ScreeningEntity {
   public String getRoom() {
     return room;
   }
+
+  public void updateDetails(MovieEntity movie,
+      LocalDateTime startTime) {
+    this.movie = movie;
+    this.movieTitle = movie.getTitle();
+    this.startTime = startTime;
+  }
 }

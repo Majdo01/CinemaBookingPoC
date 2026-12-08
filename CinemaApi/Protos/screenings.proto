@@ -203,6 +203,7 @@ service ScreeningService {
   rpc GetReservedSeats(ReservedSeatsRequest) returns (ReservedSeatsResponse);
   rpc GetReservationsByEmail(GetReservationsByEmailRequest) returns (GetReservationsByEmailResponse);
   rpc CancelReservation(CancelReservationRequest) returns (CancelReservationResponse);
+  rpc UpdateScreening(UpdateScreeningRequest) returns (UpdateScreeningResponse);
 }
 
 service MovieProposalService{
@@ -249,4 +250,16 @@ message AdminLoginResponse {
 // the same message, so the caller cannot tell which one it was.
 service AdminAuthenticationService {
   rpc Authenticate(AdminLoginRequest) returns (AdminLoginResponse);
+}
+
+message UpdateScreeningRequest {
+  int64 screening_id = 1;
+  int64 movie_id = 2;
+  string start_time = 3;
+}
+
+message UpdateScreeningResponse {
+  bool success = 1;
+  string message = 2;
+  Screening screening = 3;
 }

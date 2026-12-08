@@ -15,6 +15,8 @@ public interface ReservationRepository
   /** All reservations of one screening, oldest first, for a stable response. */
   List<ReservationEntity> findByScreening_IdOrderByIdAsc(Long screeningId);
 
+  // Checks whether a screening has existing reservations.
+  boolean existsByScreening_Id(Long screeningId);
   /**
    * Cheap pre-check so a taken seat is rejected without touching the database
    * write path. The unique constraint on (screening_id, seat_number) is still

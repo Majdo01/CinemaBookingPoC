@@ -75,7 +75,8 @@ class ScreeningGrpcServiceTest {
         ZoneOffset.UTC);
 
     screeningGrpcService = new ScreeningGrpcService(
-        new ScreeningService(screeningRepository, movieService),
+        new ScreeningService(
+            screeningRepository, movieService, reservationRepository, clock),
         new ReservationService(
             screeningRepository, reservationRepository, clock));
   }

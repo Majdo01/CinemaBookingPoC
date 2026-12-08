@@ -10,6 +10,13 @@ import java.time.LocalDateTime;
 import java.time.format.DateTimeParseException;
 import java.util.List;
 
+import dk.via.cinema.repository.ReservationRepository;
+import java.time.Clock;
+
+import dk.via.cinema.exception.ConflictException;
+import dk.via.cinema.exception.ResourceNotFoundException;
+import org.springframework.transaction.annotation.Transactional;
+import java.util.Objects;
 /**
  * Screening business logic: listing screenings and creating a new one.
  *
@@ -30,12 +37,18 @@ public class ScreeningService {
 
   private final ScreeningRepository screeningRepository;
   private final MovieService movieService;
+  private final ReservationRepository reservationRepository;
+  private final Clock clock;
 
   public ScreeningService(
       ScreeningRepository screeningRepository,
-      MovieService movieService) {
+      MovieService movieService,
+      ReservationRepository reservationRepository,
+      Clock clock) {
     this.screeningRepository = screeningRepository;
     this.movieService = movieService;
+    this.reservationRepository = reservationRepository;
+    this.clock = clock;
   }
 
   public List<ScreeningEntity> listScreenings() {
@@ -87,5 +100,64 @@ public class ScreeningService {
 
     return screeningRepository.save(
         new ScreeningEntity(movie, startTime, AUDITORIUM_NAME));
+  }
+
+  @Transactional
+  public ScreeningEntity updateScreening(
+      Long screeningId,
+      Long movieId,
+      String rawStartTime) {
+
+    if (screeningId == null || screeningId <= 0) {
+      throw new InvalidRequestException("Invalid screening ID.");
+    }
+
+    ScreeningEntity screening = screeningRepository
+        .findById(screeningId)
+        .orElseThrow(() -> new ResourceNotFoundException(
+            "Screening not found."));
+
+    MovieEntity movie = movieService.requireMovie(movieId);
+
+    LocalDateTime startTime;
+
+    try {
+      startTime = LocalDateTime.parse(
+          rawStartTime == null ? "" : rawStartTime.trim());
+    } catch (DateTimeParseException e) {
+      throw new InvalidRequestException(START_TIME_FORMAT_MESSAGE);
+    }
+
+    LocalDateTime now = LocalDateTime.now(clock);
+
+    if (!startTime.isAfter(now)
+        || !screening.getStartTime().isAfter(now)) {
+      throw new InvalidRequestException(
+          "Screening must be in the future.");
+    }
+
+    if (!AUDITORIUM_NAME.equals(screening.getRoom())) {
+      throw new InvalidRequestException("Invalid auditorium.");
+    }
+
+    if (Objects.equals(screening.getMovieId(), movieId)
+        && screening.getStartTime().equals(startTime)) {
+      return screening;
+    }
+
+    if (reservationRepository.existsByScreening_Id(screeningId)) {
+      throw new ConflictException(
+          "Screening has existing reservations.");
+    }
+
+    if (screeningRepository.existsByStartTimeAndRoomAndIdNot(
+        startTime, AUDITORIUM_NAME, screeningId)) {
+      throw new ConflictException(
+          "The selected time is already booked.");
+    }
+
+    screening.updateDetails(movie, startTime);
+
+    return screeningRepository.save(screening);
   }
 }

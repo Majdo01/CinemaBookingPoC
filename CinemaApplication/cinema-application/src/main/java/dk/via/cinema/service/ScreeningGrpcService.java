@@ -99,6 +99,42 @@ public class ScreeningGrpcService
   }
 
   @Override
+  public void updateScreening(
+      UpdateScreeningRequest request,
+      StreamObserver<UpdateScreeningResponse> responseObserver) {
+
+    try {
+      ScreeningEntity updatedEntity = screeningService.updateScreening(
+          request.getScreeningId(),
+          request.getMovieId(),
+          request.getStartTime());
+
+      UpdateScreeningResponse response = UpdateScreeningResponse.newBuilder()
+          .setSuccess(true)
+          .setMessage("Screening updated successfully.")
+          .setScreening(toProto(updatedEntity))
+          .build();
+
+      responseObserver.onNext(response);
+      responseObserver.onCompleted();
+
+    } catch (InvalidRequestException exception) {
+      fail(responseObserver, invalidArgument(exception.getMessage()));
+
+    } catch (ResourceNotFoundException exception) {
+      fail(responseObserver, notFound(exception.getMessage()));
+
+    } catch (ConflictException exception) {
+      fail(responseObserver, failedPrecondition(exception.getMessage()));
+
+    } catch (Exception exception) {
+      log.error("Updating a screening failed", exception);
+      fail(responseObserver, internal("The screening could not be updated."));
+    }
+  }
+
+
+  @Override
   public void createReservation(
       CreateReservationRequest request,
       StreamObserver<CreateReservationResponse> responseObserver) {

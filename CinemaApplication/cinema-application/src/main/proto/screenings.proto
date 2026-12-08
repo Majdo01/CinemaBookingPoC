@@ -46,6 +46,18 @@ message CreateScreeningResponse {
   Screening screening = 3;
 }
 
+message UpdateScreeningRequest {
+  int64 screening_id = 1;
+  int64 movie_id = 2;
+  string start_time = 3;
+}
+
+message UpdateScreeningResponse {
+  bool success = 1;
+  string message = 2;
+  Screening screening = 3;
+}
+
 // A reservation of one seat by one student. seat_number is the seat label
 // shown to the student, for example "A5". student_email is always stored
 // trimmed and in lower case, so the same student cannot reserve a screening
@@ -198,6 +210,7 @@ message GetAllVotingResultsResponse {
 service ScreeningService {
   rpc ListScreenings(EmptyRequest) returns (ScreeningList);
   rpc CreateScreening(CreateScreeningRequest) returns (CreateScreeningResponse);
+  rpc UpdateScreening(UpdateScreeningRequest) returns (UpdateScreeningResponse);
   rpc CreateReservation(CreateReservationRequest) returns (CreateReservationResponse);
   rpc GetReservedSeats(ReservedSeatsRequest) returns (ReservedSeatsResponse);
   rpc GetReservationsByEmail(GetReservationsByEmailRequest) returns (GetReservationsByEmailResponse);
