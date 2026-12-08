@@ -1,0 +1,68 @@
+﻿@namespace CinemaClient.Components
+
+<section class="card mb-4">
+    <div class="card-body">
+        <h3 class="h5">Seat occupancy</h3>
+
+        <div class="row text-center g-3">
+            <div class="col-6 col-md-3">
+                <div class="border rounded p-3 h-100">
+                    <div class="fs-4 fw-semibold">@TotalSeats</div>
+                    <div class="text-muted small">Total seats</div>
+                </div>
+            </div>
+
+            <div class="col-6 col-md-3">
+                <div class="border rounded p-3 h-100">
+                    <div class="fs-4 fw-semibold">@ReservedSeats</div>
+                    <div class="text-muted small">Reserved seats</div>
+                </div>
+            </div>
+
+            <div class="col-6 col-md-3">
+                <div class="border rounded p-3 h-100">
+                    <div class="fs-4 fw-semibold">@AvailableSeats</div>
+                    <div class="text-muted small">Available seats</div>
+                </div>
+            </div>
+
+            <div class="col-6 col-md-3">
+                <div class="border rounded p-3 h-100">
+                    <div class="fs-4 fw-semibold">@OccupancyPercent%</div>
+                    <div class="text-muted small">Occupancy</div>
+                </div>
+            </div>
+        </div>
+
+        <div class="progress mt-3"
+             role="progressbar"
+             aria-label="Seat occupancy"
+             aria-valuenow="@OccupancyPercent"
+             aria-valuemin="0"
+             aria-valuemax="100">
+            <div class="@BarClass" style="@BarStyle"></div>
+        </div>
+
+        <p class="text-muted mt-2 mb-0">
+            @ReservedSeats of @TotalSeats seats are reserved, @AvailableSeats are still available.
+        </p>
+    </div>
+</section>
+
+@code {
+    [Parameter]
+    public int TotalSeats { get; set; }
+
+    [Parameter]
+    public int ReservedSeats { get; set; }
+
+    private int AvailableSeats => Math.Max(0, TotalSeats - ReservedSeats);
+
+    private int OccupancyPercent =>
+        TotalSeats <= 0 ? 0 : (int)Math.Round(ReservedSeats * 100.0 / TotalSeats);
+
+    private string BarClass =>
+        OccupancyPercent >= 100 ? "progress-bar bg-danger" : "progress-bar bg-primary";
+
+    private string BarStyle => $"width: {OccupancyPercent}%";
+}

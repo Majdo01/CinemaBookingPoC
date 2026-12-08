@@ -7,6 +7,8 @@ public sealed class ScreeningDto
     [JsonPropertyName("id")] public long Id { get; set; }
 
     [JsonPropertyName("movieTitle")] public string MovieTitle { get; set; } = string.Empty;
+    
+    [JsonPropertyName("movieId")] public long MovieId { get; set; }
 
     [JsonPropertyName("startTime")] public string StartTime { get; set; } = string.Empty;
 

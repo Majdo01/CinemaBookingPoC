@@ -1,0 +1,359 @@
+﻿@page "/admin/screenings/edit"
+@namespace CinemaClient.Components.Pages.Admin
+@rendermode InteractiveServer
+@using System.Globalization
+@using System.Net
+@inject IHttpClientFactory HttpClientFactory
+
+<PageTitle>Edit screening</PageTitle>
+<h1>Edit screening</h1>
+<p>Choose a screening, change its movie, date or start time and save the changes.</p>
+
+@if (isLoading)
+{
+    <p>Loading the screenings and the movie catalogue...</p>
+}
+else if (!string.IsNullOrEmpty(loadError))
+{
+    <div class="alert alert-danger" role="alert">@loadError</div>
+    <button type="button" class="btn btn-secondary btn-sm" @onclick="LoadAsync">Try again</button>
+}
+else if (screenings.Count == 0)
+{
+    <div class="alert alert-info" role="alert">
+        No screenings have been scheduled yet, so there is nothing to edit.
+    </div>
+    <a class="btn btn-outline-secondary btn-sm" href="admin/screenings/create">Create a screening</a>
+}
+else
+{
+    <div class="mb-4" style="max-width: 44rem;">
+        <label class="form-label" for="screening">Screening</label>
+        <select id="screening" class="form-select" @onchange="OnScreeningChanged">
+            <option value="">-- select a screening --</option>
+            @foreach (ScreeningDto item in screenings)
+            {
+                <option value="@item.Id" selected="@(selectedId == item.Id)">
+                    @item.DisplayDate at @item.DisplayTime - @item.MovieTitle (@item.Room)
+                </option>
+            }
+        </select>
+        <div class="form-text">Only the selected screening is changed; the other screenings stay as they are.</div>
+    </div>
+
+    @if (selected is null)
+    {
+        <p class="text-muted">Select a screening above to load its current details into the form.</p>
+    }
+    else
+    {
+        @if (!string.IsNullOrEmpty(successMessage))
+        {
+            <div class="alert alert-success" role="status">@successMessage</div>
+        }
+
+        @if (!string.IsNullOrEmpty(errorMessage))
+        {
+            <div class="alert alert-danger" role="alert">@errorMessage</div>
+        }
+
+        <EditForm Model="form" FormName="editScreening" OnValidSubmit="SaveAsync">
+            <DataAnnotationsValidator />
+            <ValidationSummary class="alert alert-danger" />
+
+            <div class="mb-3">
+                <label class="form-label" for="movie">Movie</label>
+                <InputSelect id="movie" class="form-select" disabled="@isSaving" @bind-Value="form.MovieId">
+                    <option value="">-- select a movie --</option>
+                    @foreach (MovieDto movie in movies)
+                    {
+                        <option value="@movie.Id">@movie.Title</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => form.MovieId" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="date">Date</label>
+                <InputDate id="date" class="form-control" disabled="@isSaving" @bind-Value="form.Date" />
+                <ValidationMessage For="() => form.Date" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label" for="time">Start time</label>
+                <InputSelect id="time" class="form-select" disabled="@isSaving" @bind-Value="form.Time">
+                    <option value="">-- select a time --</option>
+                    @foreach (string time in times)
+                    {
+                        <option value="@time">@time</option>
+                    }
+                </InputSelect>
+                <ValidationMessage For="() => form.Time" />
+            </div>
+
+            <div class="mb-3">
+                <label class="form-label">Auditorium</label>
+                <p class="form-control-plaintext mb-0">@Auditorium.Name</p>
+                <div class="form-text">The auditorium of a screening cannot be changed.</div>
+            </div>
+
+            <div class="d-flex gap-2">
+                <button type="submit" class="btn btn-primary" disabled="@isSaving">
+                    @(isSaving ? "Saving..." : "Save changes")
+                </button>
+
+                <button type="button" class="btn btn-outline-secondary"
+                        disabled="@isSaving" @onclick="ResetToStoredValues">
+                    Undo changes
+                </button>
+            </div>
+        </EditForm>
+
+        <p class="text-muted mt-3 mb-0">
+            Stored now: @selected.MovieTitle on @selected.DisplayDate at @selected.DisplayTime in @selected.Room.
+        </p>
+    }
+}
+
+@code {
+    private static readonly string[] defaultTimes = { "10:00", "13:00", "16:00", "18:30", "21:00" };
+
+    private List<ScreeningDto> screenings = new();
+    private List<MovieDto> movies = new();
+    private List<string> times = defaultTimes.ToList();
+
+    private ScreeningForm form = new();
+    private ScreeningDto? selected;
+    private long? selectedId;
+
+    private bool isLoading = true;
+    private bool isSaving;
+    private string? loadError;
+    private string? successMessage;
+    private string? errorMessage;
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadAsync();
+    }
+
+    private async Task LoadAsync()
+    {
+        isLoading = true;
+        loadError = null;
+
+        try
+        {
+            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+
+            movies = await client.GetFromJsonAsync<List<MovieDto>>("api/movies")
+                     ?? new List<MovieDto>();
+
+            if (movies.Count == 0)
+            {
+                loadError = "The movie catalogue is empty, so no screening can be edited.";
+                return;
+            }
+
+            List<ScreeningDto> loaded =
+                await client.GetFromJsonAsync<List<ScreeningDto>>("api/screenings")
+                ?? new List<ScreeningDto>();
+
+            screenings = loaded.OrderBy(screening => screening.StartTimeValue).ToList();
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            screenings = new List<ScreeningDto>();
+            movies = new List<MovieDto>();
+            loadError =
+                "The screenings and the movie catalogue could not be loaded. Is the Cinema API running?";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+
+    private void OnScreeningChanged(ChangeEventArgs change)
+    {
+        long? id = long.TryParse(change.Value?.ToString(), out long parsed) && parsed > 0
+            ? parsed
+            : null;
+
+        selectedId = id;
+        selected = screenings.FirstOrDefault(screening => screening.Id == id);
+
+        successMessage = null;
+        errorMessage = null;
+
+        if (selected is not null)
+        {
+            LoadStoredValuesIntoForm(selected);
+        }
+    }
+
+    private void LoadStoredValuesIntoForm(ScreeningDto screening)
+    {
+        string time = screening.StartTimeValue.ToString("HH:mm", CultureInfo.InvariantCulture);
+
+        if (!times.Contains(time))
+        {
+            times = times
+                .Append(time)
+                .OrderBy(value => value, StringComparer.Ordinal)
+                .ToList();
+        }
+
+        form = new ScreeningForm
+        {
+            MovieId = screening.MovieId > 0 ? screening.MovieId : null,
+            Date = screening.StartTimeValue == DateTime.MinValue ? null : screening.StartTimeValue.Date,
+            Time = time
+        };
+
+        if (form.MovieId is null && !string.IsNullOrWhiteSpace(screening.MovieTitle))
+        {
+            MovieDto? match = movies.FirstOrDefault(movie =>
+                string.Equals(movie.Title, screening.MovieTitle, StringComparison.OrdinalIgnoreCase));
+
+            form.MovieId = match?.Id;
+        }
+    }
+
+    private void ResetToStoredValues()
+    {
+        errorMessage = null;
+        successMessage = null;
+
+        if (selected is not null)
+        {
+            LoadStoredValuesIntoForm(selected);
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        successMessage = null;
+        errorMessage = null;
+
+        if (selected is null)
+        {
+            errorMessage = "Select a screening before saving.";
+            return;
+        }
+
+        if (form.MovieId is not { } movieId || movies.All(movie => movie.Id != movieId))
+        {
+            errorMessage = "Please choose a movie from the catalogue.";
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(selected.Room)
+            && !string.Equals(selected.Room, Auditorium.Name, StringComparison.OrdinalIgnoreCase))
+        {
+            errorMessage = $"Only screenings in {Auditorium.Name} can be edited here.";
+            return;
+        }
+
+        DateTime startTime = form.Date!.Value.Date.Add(TimeSpan.Parse(form.Time!));
+
+        isSaving = true;
+        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+
+        try
+        {
+            var payload = new
+            {
+                movieId,
+                startTime = startTime.ToString("s")
+            };
+
+            using HttpResponseMessage response =
+                await client.PutAsJsonAsync($"api/screenings/{selected.Id}", payload);
+
+            if (response.IsSuccessStatusCode)
+            {
+                ScreeningDto? updated = await response.Content.ReadFromJsonAsync<ScreeningDto>();
+
+                if (updated is not null)
+                {
+                    screenings = screenings
+                        .Select(screening => screening.Id == updated.Id ? updated : screening)
+                        .OrderBy(screening => screening.StartTimeValue)
+                        .ToList();
+
+                    selected = updated;
+                    selectedId = updated.Id;
+                    LoadStoredValuesIntoForm(updated);
+                }
+
+                successMessage = updated is null
+                    ? "The screening was updated."
+                    : $"Screening #{updated.Id} updated: {updated.MovieTitle} on " +
+                      $"{updated.DisplayDate} at {updated.DisplayTime} in {updated.Room}.";
+
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                errorMessage = "This screening does not exist any more. Please refresh the page.";
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.Conflict)
+            {
+                errorMessage = await ReadApiErrorAsync(response)
+                               ?? "The auditorium is already booked at that time. Please choose another time.";
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.BadRequest)
+            {
+                errorMessage = await ReadApiErrorAsync(response)
+                               ?? "The changes could not be saved. Please check the movie, the date and the start time.";
+                return;
+            }
+
+            if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
+            {
+                errorMessage =
+                    "The changes could not be saved because the data server is unavailable. Please try again.";
+                return;
+            }
+
+            errorMessage = await ReadApiErrorAsync(response)
+                           ?? $"The changes could not be saved (HTTP {(int)response.StatusCode}).";
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            errorMessage =
+                "The changes could not be saved because the Cinema API is unavailable. Please try again.";
+        }
+        finally
+        {
+            isSaving = false;
+        }
+    }
+
+    private static async Task<string?> ReadApiErrorAsync(HttpResponseMessage response)
+    {
+        try
+        {
+            ApiError? error = await response.Content.ReadFromJsonAsync<ApiError>();
+
+            return string.IsNullOrWhiteSpace(error?.Error) ? null : error.Error;
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    private sealed class ApiError
+    {
+        public string? Error { get; set; }
+    }
+}
