@@ -83,6 +83,9 @@ else
 
         <h2 class="h5 mt-4">Select a seat</h2>
 
+        <div class="card mb-3">
+            <div class="card-body">
+
         <ul class="seat-key">
             <li class="seat-key-item">
                 <span class="seat-key-swatch seat-free"></span> Available
@@ -116,6 +119,13 @@ else
                     }
                 </div>
             }
+
+            <div class="cinema-screen" aria-hidden="true">
+                <span>Screen</span>
+            </div>
+        </div>
+
+            </div>
         </div>
 
         @if (isSoldOut)

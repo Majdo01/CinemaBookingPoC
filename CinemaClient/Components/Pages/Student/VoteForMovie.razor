@@ -24,15 +24,7 @@ else if (sessionStates.Count == 0)
 }
 else
 {
-    <p>
-        Select one movie for every screening slot you want to vote in and enter your
-        student email address. Each screening slot has its own vote.
-    </p>
-
-    <div class="alert alert-info" role="note">
-        You can vote once per screening slot. A submitted vote is final and cannot be
-        changed, replaced or removed.
-    </div>
+    <p>One vote per screening slot. Pick a movie below and enter your student email.</p>
 
     <div class="col-md-6 mb-4">
         <label class="form-label" for="studentEmail">Student email</label>
@@ -47,9 +39,7 @@ else
         {
             <div class="text-danger">@emailError</div>
         }
-        <div class="form-text">
-            Your email address makes sure every student votes only once per screening slot.
-        </div>
+        <div class="form-text">Used to make sure each student votes once per slot.</div>
     </div>
 
     @foreach (SessionState state in sessionStates)
@@ -76,19 +66,13 @@ else
                     <div class="alert alert-success" role="status">
                         <h3 class="h6">Your vote was recorded</h3>
                         <p class="mb-0">
-                            You voted for <strong>@state.ConfirmedTitle</strong> for the screening on
-                            <strong>@session.DisplayDate</strong> at
-                            <strong>@session.DisplayTime</strong> in
-                            <strong>@session.Room</strong>. This vote cannot be changed.
+                            You voted for <strong>@state.ConfirmedTitle</strong>. This vote is final.
                         </p>
                     </div>
                 }
                 else if (hasVoted)
                 {
-                    <p class="text-muted mb-0">
-                        You have already voted in this screening slot. Your vote is final and
-                        cannot be changed or submitted again.
-                    </p>
+                    <p class="text-muted mb-0">You already voted in this slot.</p>
 
                     @if (!string.IsNullOrEmpty(state.Error))
                     {

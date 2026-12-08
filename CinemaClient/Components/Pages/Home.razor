@@ -2,55 +2,53 @@
 @using System.Globalization
 @inject IHttpClientFactory HttpClientFactory
 
-<PageTitle>Cinema Booking</PageTitle>
+<PageTitle>Now showing - VIA Cinema Horsens</PageTitle>
 
-<h1>Cinema Booking</h1>
-<p>Available movie screenings</p>
-
-<button class="btn btn-secondary mb-3" @onclick="LoadScreenings" disabled="@isLoading">
-    Refresh
-</button>
+<div class="hero">
+    <h1>Now showing</h1>
+    <p>Every film is screened in Auditorium 2. Pick a screening, choose your seat, and the ticket is yours.</p>
+</div>
 
 @if (isLoading)
 {
-    <p>Loading screenings...</p>
+    <p class="text-muted">Loading screenings...</p>
 }
 else if (!string.IsNullOrEmpty(errorMessage))
 {
-    <p class="error-message">@errorMessage</p>
-    <button @onclick="LoadScreenings">Try again</button>
+    <div class="alert alert-danger" role="alert">
+        @errorMessage
+        <button class="btn btn-secondary btn-sm ms-2" @onclick="LoadScreenings">Try again</button>
+    </div>
 }
 else if (screenings.Count == 0)
 {
-    <p>No screenings available at the moment.</p>
+    <div class="alert alert-info" role="alert">
+        No screenings are scheduled at the moment. Please check back soon.
+    </div>
 }
 else
 {
-    <div class="screenings-grid">
+    <div class="poster-grid">
         @foreach (var screening in screenings)
         {
-            <article class="screening-card" @key="screening.Id">
-                <h2>@screening.MovieTitle</h2>
+            <article class="poster" @key="screening.Id">
+                <div class="poster-art">
+                    <span class="poster-title">@screening.MovieTitle</span>
+                </div>
 
-                <p>
-                    <strong>Date:</strong>
-                    @FormatDate(screening.StartTime)
-                </p>
+                <div class="poster-meta">
+                    <span class="chip">@FormatDate(screening.StartTime)</span>
+                    <span class="chip chip-strong">@FormatTime(screening.StartTime)</span>
+                </div>
 
-                <p>
-                    <strong>Time:</strong>
-                    @FormatTime(screening.StartTime)
-                </p>
+                <div class="poster-foot">
+                    <span class="poster-room">@screening.Room</span>
 
-                <p>
-                    <strong>Room:</strong>
-                    @screening.Room
-                </p>
-                
-                <a class="btn btn-primary btn-sm mt-2"
-                   href="@($"screenings/{screening.Id}/reserve")">
-                    Reserve seat
-                </a>
+                    <a class="btn btn-primary btn-sm"
+                       href="@($"screenings/{screening.Id}/reserve")">
+                        Reserve seat
+                    </a>
+                </div>
             </article>
         }
     </div>
@@ -111,7 +109,7 @@ else
 
         return date == DateTime.MinValue
             ? value
-            : date.ToString("dd.MM.yyyy");
+            : date.ToString("ddd d MMM", CultureInfo.InvariantCulture);
     }
 
     private static string FormatTime(string value)
@@ -120,6 +118,6 @@ else
 
         return date == DateTime.MinValue
             ? value
-            : date.ToString("HH:mm");
+            : date.ToString("HH:mm", CultureInfo.InvariantCulture);
     }
 }

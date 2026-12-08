@@ -7,10 +7,7 @@
 
 <RequireAdmin>
     <h1>Manage movie proposals</h1>
-    <p>
-        Every voting session with the movie proposals it contains. An outdated
-        proposal can be removed and a voting session can be closed.
-    </p>
+    <p>Close a voting session, or remove a proposal that can no longer be screened.</p>
 
     @if (isLoading)
     {
@@ -41,11 +38,6 @@
         {
             <div class="alert alert-danger" role="alert">@errorMessage</div>
         }
-
-        <button type="button" class="btn btn-outline-secondary btn-sm mb-3"
-                disabled="@(isWorking || pending is not null)" @onclick="LoadAsync">
-            Refresh
-        </button>
 
         @foreach (VotingSessionDto session in sessions)
         {

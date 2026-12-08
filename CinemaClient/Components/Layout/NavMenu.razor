@@ -5,7 +5,7 @@
 
 <div class="top-row ps-3 navbar navbar-dark">
     <div class="container-fluid">
-        <a class="navbar-brand" href="">CinemaClient</a>
+        <a class="navbar-brand" href="">VIA Cinema <small>Horsens</small></a>
     </div>
 </div>
 
@@ -13,97 +13,70 @@
 
 <div class="nav-scrollable" onclick="document.querySelector('.navbar-toggler').click()">
     <nav class="nav flex-column">
+        @* Public pages: no account and no sign-in are needed. *@
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">
-                <span class="bi bi-house-door-fill-nav-menu" aria-hidden="true"></span> Home
-            </NavLink>
-        </div>
-
-        @* Public student pages: no account and no sign-in are needed. *@
-        <div class="nav-item px-3">
-            <NavLink class="nav-link" href="voting">
-                <span class="bi bi-collection-fill-nav-menu" aria-hidden="true"></span> Vote for Movie Proposals
-            </NavLink>
+            <NavLink class="nav-link" href="" Match="NavLinkMatch.All">Now showing</NavLink>
         </div>
 
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="movie-proposals">
-                <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Movie Proposals
-            </NavLink>
+            <NavLink class="nav-link" href="voting">Vote for proposals</NavLink>
         </div>
 
         <div class="nav-item px-3">
-            <NavLink class="nav-link" href="reservations/cancel">
-                <span class="bi bi-x-square-nav-menu" aria-hidden="true"></span> Cancel Reservation
-            </NavLink>
+            <NavLink class="nav-link" href="movie-proposals">Movie proposals</NavLink>
         </div>
 
+        <div class="nav-item px-3">
+            <NavLink class="nav-link" href="reservations/cancel">Cancel reservation</NavLink>
+        </div>
+
+        @* The administrator tools only exist in the menu once someone is signed in. *@
         @if (Session.IsSignedIn)
         {
-            <div class="nav-item px-3 mt-3">
-                <span class="nav-link text-uppercase small text-muted">Administrator</span>
+            <div class="nav-item px-3">
+                <span class="nav-heading">Admin</span>
             </div>
 
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin" Match="NavLinkMatch.All">
-                    <span class="bi bi-speedometer2-nav-menu" aria-hidden="true"></span> Dashboard
-                </NavLink>
+                <NavLink class="nav-link" href="admin" Match="NavLinkMatch.All">Dashboard</NavLink>
             </div>
 
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin/screenings/create">
-                    <span class="bi bi-plus-square-fill-nav-menu" aria-hidden="true"></span> Create Screening
-                </NavLink>
+                <NavLink class="nav-link" href="admin/screenings/create">Create screening</NavLink>
             </div>
 
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin/screenings/edit">
-                    <span class="bi bi-pencil-square-nav-menu" aria-hidden="true"></span> Edit Screening
-                </NavLink>
+                <NavLink class="nav-link" href="admin/screenings/edit">Edit screening</NavLink>
             </div>
 
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin/screenings/cancel">
-                    <span class="bi bi-calendar-x-nav-menu" aria-hidden="true"></span> Cancel Screening
-                </NavLink>
+                <NavLink class="nav-link" href="admin/screenings/cancel">Cancel screening</NavLink>
             </div>
 
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin/movie-proposals/create">
-                    <span class="bi bi-collection-fill-nav-menu" aria-hidden="true"></span> Create Movie Proposals
-                </NavLink>
+                <NavLink class="nav-link" href="admin/movie-proposals/create">Create proposals</NavLink>
             </div>
 
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin/movie-proposals">
-                    <span class="bi bi-folder-symlink-nav-menu" aria-hidden="true"></span> Manage Movie Proposals
-                </NavLink>
+                <NavLink class="nav-link" href="admin/movie-proposals">Manage proposals</NavLink>
             </div>
 
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin/voting-results">
-                    <span class="bi bi-list-nested-nav-menu" aria-hidden="true"></span> Voting Results
-                </NavLink>
+                <NavLink class="nav-link" href="admin/voting-results">Voting results</NavLink>
             </div>
 
             <div class="nav-item px-3">
-                <NavLink class="nav-link" href="admin/reservations">
-                    <span class="bi bi-list-check-nav-menu" aria-hidden="true"></span> Reservations
-                </NavLink>
+                <NavLink class="nav-link" href="admin/reservations">Reservations</NavLink>
             </div>
 
             <div class="nav-item px-3">
-                <button type="button" class="nav-link btn btn-link text-start" @onclick="Logout">
-                    <span class="bi bi-box-arrow-right-nav-menu" aria-hidden="true"></span> Log out
-                </button>
+                <button type="button" class="nav-link" @onclick="Logout">Log out</button>
             </div>
         }
         else
         {
-            <div class="nav-item px-3 mt-3">
-                <NavLink class="nav-link" href="admin/login">
-                    <span class="bi bi-person-lock-nav-menu" aria-hidden="true"></span> Administrator Login
-                </NavLink>
+            <div class="nav-item px-3 nav-staff-item">
+                <NavLink class="nav-link" href="admin/login">Staff sign in</NavLink>
             </div>
         }
     </nav>
