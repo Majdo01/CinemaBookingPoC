@@ -10,4 +10,8 @@ public interface IScreeningService
     Task<CreateScreeningResponse> CreateScreeningAsync(
         CreateScreeningRequest request,
         CancellationToken cancellationToken = default);
+    
+    Task<UpdateScreeningResponse> UpdateScreeningAsync(
+        UpdateScreeningRequest request,
+        CancellationToken cancellationToken = default);
 }

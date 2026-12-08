@@ -103,4 +103,66 @@ public class ScreeningsController : ControllerBase
             return GrpcErrorHandler.GrpcFailure(exception, logger, "creating a screening");
         }
     }
+    
+    [HttpPut("{screeningId:long}")]
+    [Authorize(Roles = AdminRoles.Admin)]
+    public async Task<IActionResult> UpdateScreening(
+        long screeningId,
+        [FromBody] UpdateScreeningRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        if (screeningId <= 0)
+        {
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                "screeningId must be greater than 0.");
+        }
+
+        IReadOnlyList<string> validationErrors =
+            UpdateScreeningRequestValidator.Validate(request);
+
+        if (validationErrors.Count > 0)
+        {
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                string.Join(" ", validationErrors));
+        }
+
+        try
+        {
+            var response = await screeningService.UpdateScreeningAsync(
+                new UpdateScreeningRequest
+                {
+                    ScreeningId = screeningId,
+                    MovieId = request.MovieId,
+                    StartTime = request.StartTime.Trim()
+                },
+                cancellationToken);
+
+            if (!response.Success)
+            {
+                return GrpcErrorHandler.Error(
+                    StatusCodes.Status400BadRequest,
+                    string.IsNullOrWhiteSpace(response.Message)
+                        ? "The screening could not be updated."
+                        : response.Message);
+            }
+
+            return Ok(new
+            {
+                response.Screening.Id,
+                response.Screening.MovieId,
+                response.Screening.MovieTitle,
+                response.Screening.StartTime,
+                response.Screening.Room
+            });
+        }
+        catch (RpcException exception)
+        {
+            return GrpcErrorHandler.GrpcFailure(
+                exception,
+                logger,
+                "updating a screening");
+        }
+    }
 }
