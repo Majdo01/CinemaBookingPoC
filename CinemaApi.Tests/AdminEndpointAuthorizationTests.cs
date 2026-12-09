@@ -80,6 +80,76 @@ public class AdminEndpointAuthorizationTests : IClassFixture<AdminEndpointAuthor
     }
 
     [Fact]
+    public async Task UpdatingAScreeningWithoutATokenReturns401()
+    {
+        HttpClient client = AdministratorClient();
+
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            "/api/screenings/1",
+            new { movieId = 1, startTime = "2030-06-15T21:00:00" });
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task CancellingAScreeningWithoutATokenReturns401()
+    {
+        HttpClient client = AdministratorClient();
+
+        HttpResponseMessage response = await client.DeleteAsync("/api/screenings/1");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AStudentTokenCannotUpdateAScreening()
+    {
+        HttpClient client = AdministratorClient(TokenFor("STUDENT"));
+
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            "/api/screenings/1",
+            new { movieId = 1, startTime = "2030-06-15T21:00:00" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AStudentTokenCannotCancelAScreening()
+    {
+        HttpClient client = AdministratorClient(TokenFor("STUDENT"));
+
+        HttpResponseMessage response = await client.DeleteAsync("/api/screenings/1");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnAdministratorsTokenPassesAuthorizationForAnUpdate()
+    {
+        HttpClient client = AdministratorClient(TokenFor("ADMIN"));
+
+        // The empty body fails validation before any gRPC call, so a 400
+        // proves the token was accepted and the ADMIN role matched.
+        HttpResponseMessage response = await client.PutAsJsonAsync(
+            "/api/screenings/1",
+            new { });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnAdministratorsTokenPassesAuthorizationForACancellation()
+    {
+        HttpClient client = AdministratorClient(TokenFor("ADMIN"));
+
+        // Screening id 0 is rejected before any gRPC call, so a 400 proves the
+        // token was accepted and the ADMIN role matched.
+        HttpResponseMessage response = await client.DeleteAsync("/api/screenings/0");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
     public async Task PublishingMovieProposalsWithoutATokenReturns401()
     {
         HttpClient client = AdministratorClient();

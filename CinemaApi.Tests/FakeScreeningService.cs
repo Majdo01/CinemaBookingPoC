@@ -14,11 +14,25 @@ internal sealed class FakeScreeningService : IScreeningService
     public Func<CreateScreeningRequest, CancellationToken, Task<CreateScreeningResponse>>?
         CreateHandler { get; set; }
 
+    public Func<UpdateScreeningRequest, CancellationToken, Task<UpdateScreeningResponse>>?
+        UpdateHandler { get; set; }
+
+    public Func<CancelScreeningRequest, CancellationToken, Task<CancelScreeningResponse>>?
+        CancelHandler { get; set; }
+
     public int GetCalls { get; private set; }
 
     public int CreateCalls { get; private set; }
 
+    public int UpdateCalls { get; private set; }
+
+    public int CancelCalls { get; private set; }
+
     public CreateScreeningRequest? LastCreateRequest { get; private set; }
+
+    public UpdateScreeningRequest? LastUpdateRequest { get; private set; }
+
+    public CancelScreeningRequest? LastCancelRequest { get; private set; }
 
     public Task<ScreeningList> GetScreeningsAsync(
         CancellationToken cancellationToken = default)
@@ -47,11 +61,34 @@ internal sealed class FakeScreeningService : IScreeningService
 
         return CreateHandler(request, cancellationToken);
     }
-    
+
     public Task<UpdateScreeningResponse> UpdateScreeningAsync(
         UpdateScreeningRequest request,
         CancellationToken cancellationToken = default)
     {
-        throw new NotImplementedException();
+        UpdateCalls++;
+        LastUpdateRequest = request;
+
+        if (UpdateHandler is null)
+        {
+            throw new InvalidOperationException("No update handler was configured.");
+        }
+
+        return UpdateHandler(request, cancellationToken);
+    }
+
+    public Task<CancelScreeningResponse> CancelScreeningAsync(
+        CancelScreeningRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        CancelCalls++;
+        LastCancelRequest = request;
+
+        if (CancelHandler is null)
+        {
+            throw new InvalidOperationException("No cancel handler was configured.");
+        }
+
+        return CancelHandler(request, cancellationToken);
     }
 }
