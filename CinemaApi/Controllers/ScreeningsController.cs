@@ -165,4 +165,46 @@ public class ScreeningsController : ControllerBase
                 "updating a screening");
         }
     }
+    
+    [HttpDelete("{screeningId:long}")]
+    [Authorize(Roles = AdminRoles.Admin)]
+    public async Task<IActionResult> CancelScreening(
+        long screeningId,
+        CancellationToken cancellationToken)
+    {
+        if (screeningId <= 0)
+        {
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                "screeningId must be greater than 0.");
+        }
+
+        try
+        {
+            var response = await screeningService.CancelScreeningAsync(
+                new CancelScreeningRequest
+                {
+                    ScreeningId = screeningId
+                },
+                cancellationToken);
+
+            if (!response.Success)
+            {
+                return GrpcErrorHandler.Error(
+                    StatusCodes.Status400BadRequest,
+                    string.IsNullOrWhiteSpace(response.Message)
+                        ? "The screening could not be cancelled."
+                        : response.Message);
+            }
+
+            return NoContent();
+        }
+        catch (RpcException exception)
+        {
+            return GrpcErrorHandler.GrpcFailure(
+                exception,
+                logger,
+                "cancelling a screening");
+        }
+    }
 }

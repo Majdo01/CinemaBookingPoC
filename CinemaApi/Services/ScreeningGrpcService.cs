@@ -52,6 +52,18 @@ public class ScreeningGrpcService : IScreeningService
                 cancellationToken: cancellationToken)
             .ResponseAsync;
     }
+    
+    public async Task<CancelScreeningResponse> CancelScreeningAsync(
+        CancelScreeningRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return await client
+            .CancelScreeningAsync(
+                request,
+                deadline: CallDeadline,
+                cancellationToken: cancellationToken)
+            .ResponseAsync;
+    }
 
     private static DateTime CallDeadline => DateTime.UtcNow.Add(CallTimeout);
 }

@@ -14,4 +14,8 @@ public interface IScreeningService
     Task<UpdateScreeningResponse> UpdateScreeningAsync(
         UpdateScreeningRequest request,
         CancellationToken cancellationToken = default);
+    
+    Task<CancelScreeningResponse> CancelScreeningAsync(
+        CancelScreeningRequest request,
+        CancellationToken cancellationToken = default);
 }
