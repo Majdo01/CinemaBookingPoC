@@ -204,6 +204,7 @@ service ScreeningService {
   rpc GetReservationsByEmail(GetReservationsByEmailRequest) returns (GetReservationsByEmailResponse);
   rpc CancelReservation(CancelReservationRequest) returns (CancelReservationResponse);
   rpc UpdateScreening(UpdateScreeningRequest) returns (UpdateScreeningResponse);
+  rpc CancelScreening(CancelScreeningRequest) returns (CancelScreeningResponse);
 }
 
 service MovieProposalService{
@@ -262,4 +263,13 @@ message UpdateScreeningResponse {
   bool success = 1;
   string message = 2;
   Screening screening = 3;
+}
+
+message CancelScreeningRequest {
+  int64 screening_id = 1;
+}
+
+message CancelScreeningResponse {
+  bool success = 1;
+  string message = 2;
 }

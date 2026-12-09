@@ -133,6 +133,38 @@ public class ScreeningGrpcService
     }
   }
 
+  @Override
+  public void cancelScreening(
+      CancelScreeningRequest request,
+      StreamObserver<CancelScreeningResponse> responseObserver) {
+
+    try {
+      screeningService.cancelScreening(request.getScreeningId());
+
+      CancelScreeningResponse response =
+          CancelScreeningResponse.newBuilder()
+              .setSuccess(true)
+              .setMessage("Screening cancelled successfully.")
+              .build();
+
+      responseObserver.onNext(response);
+      responseObserver.onCompleted();
+
+    } catch (InvalidRequestException exception) {
+      fail(responseObserver, invalidArgument(exception.getMessage()));
+
+    } catch (ResourceNotFoundException exception) {
+      fail(responseObserver, notFound(exception.getMessage()));
+
+    } catch (ConflictException exception) {
+      fail(responseObserver, failedPrecondition(exception.getMessage()));
+
+    } catch (Exception exception) {
+      log.error("Cancelling a screening failed", exception);
+      fail(responseObserver, internal("The screening could not be cancelled."));
+    }
+  }
+
 
   @Override
   public void createReservation(

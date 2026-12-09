@@ -17,6 +17,8 @@ import dk.via.cinema.exception.ConflictException;
 import dk.via.cinema.exception.ResourceNotFoundException;
 import org.springframework.transaction.annotation.Transactional;
 import java.util.Objects;
+
+import dk.via.cinema.repository.MovieVotingSessionRepository;
 /**
  * Screening business logic: listing screenings and creating a new one.
  *
@@ -39,16 +41,20 @@ public class ScreeningService {
   private final MovieService movieService;
   private final ReservationRepository reservationRepository;
   private final Clock clock;
+  private final MovieVotingSessionRepository movieVotingSessionRepository;
 
   public ScreeningService(
       ScreeningRepository screeningRepository,
       MovieService movieService,
       ReservationRepository reservationRepository,
-      Clock clock) {
+      Clock clock,
+      MovieVotingSessionRepository movieVotingSessionRepository) {
+
     this.screeningRepository = screeningRepository;
     this.movieService = movieService;
     this.reservationRepository = reservationRepository;
     this.clock = clock;
+    this.movieVotingSessionRepository = movieVotingSessionRepository;
   }
 
   public List<ScreeningEntity> listScreenings() {
@@ -159,5 +165,35 @@ public class ScreeningService {
     screening.updateDetails(movie, startTime);
 
     return screeningRepository.save(screening);
+  }
+
+  @Transactional
+  public void cancelScreening(Long screeningId) {
+
+    if (screeningId == null || screeningId <= 0) {
+      throw new InvalidRequestException("Invalid screening ID.");
+    }
+
+    ScreeningEntity screening = screeningRepository
+        .findById(screeningId)
+        .orElseThrow(() -> new ResourceNotFoundException(
+            "Screening not found."));
+
+    if (!screening.getStartTime().isAfter(LocalDateTime.now(clock))) {
+      throw new ConflictException(
+          "A screening that has already started cannot be cancelled.");
+    }
+
+    if (reservationRepository.existsByScreening_Id(screeningId)) {
+      throw new ConflictException(
+          "Screening has existing reservations.");
+    }
+
+    if (movieVotingSessionRepository.existsByScreening_Id(screeningId)) {
+      throw new ConflictException(
+          "Screening has an associated voting session.");
+    }
+
+    screeningRepository.delete(screening);
   }
 }

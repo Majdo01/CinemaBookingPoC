@@ -50,6 +50,7 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import dk.via.cinema.repository.MovieVotingSessionRepository;
 
 @ExtendWith(MockitoExtension.class)
 class ScreeningGrpcServiceTest {
@@ -59,6 +60,9 @@ class ScreeningGrpcServiceTest {
 
   @Mock
   private ReservationRepository reservationRepository;
+
+  @Mock
+  private MovieVotingSessionRepository movieVotingSessionRepository;
 
   @Mock
   private MovieService movieService;
@@ -76,7 +80,8 @@ class ScreeningGrpcServiceTest {
 
     screeningGrpcService = new ScreeningGrpcService(
         new ScreeningService(
-            screeningRepository, movieService, reservationRepository, clock),
+            screeningRepository, movieService, reservationRepository,
+            clock, movieVotingSessionRepository),
         new ReservationService(
             screeningRepository, reservationRepository, clock));
   }

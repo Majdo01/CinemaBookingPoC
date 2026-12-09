@@ -52,6 +52,15 @@ message UpdateScreeningRequest {
   string start_time = 3;
 }
 
+message CancelScreeningRequest {
+  int64 screening_id = 1;
+}
+
+message CancelScreeningResponse {
+  bool success = 1;
+  string message = 2;
+}
+
 message UpdateScreeningResponse {
   bool success = 1;
   string message = 2;
@@ -211,6 +220,7 @@ service ScreeningService {
   rpc ListScreenings(EmptyRequest) returns (ScreeningList);
   rpc CreateScreening(CreateScreeningRequest) returns (CreateScreeningResponse);
   rpc UpdateScreening(UpdateScreeningRequest) returns (UpdateScreeningResponse);
+  rpc CancelScreening(CancelScreeningRequest) returns (CancelScreeningResponse);
   rpc CreateReservation(CreateReservationRequest) returns (CreateReservationResponse);
   rpc GetReservedSeats(ReservedSeatsRequest) returns (ReservedSeatsResponse);
   rpc GetReservationsByEmail(GetReservationsByEmailRequest) returns (GetReservationsByEmailResponse);
