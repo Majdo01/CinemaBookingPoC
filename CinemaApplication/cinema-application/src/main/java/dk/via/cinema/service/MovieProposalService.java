@@ -20,6 +20,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
+
 @Service
 public class MovieProposalService {
     static final int PROPOSALS_PER_SESSION = 3;
@@ -29,17 +32,20 @@ public class MovieProposalService {
     private final MovieVotingSessionRepository movieVotingSessionRepository;
     private final ScreeningRepository screeningRepository;
     private final MovieService movieService;
+    private final Clock clock;
 
     public MovieProposalService(
-            MovieProposalRepository movieProposalRepository,
-            MovieVotingSessionRepository movieVotingSessionRepository,
-            ScreeningRepository screeningRepository,
-            MovieService movieService)
+        MovieProposalRepository movieProposalRepository,
+        MovieVotingSessionRepository movieVotingSessionRepository,
+        ScreeningRepository screeningRepository,
+        MovieService movieService,
+        Clock clock)
     {
         this.movieProposalRepository = movieProposalRepository;
         this.movieVotingSessionRepository = movieVotingSessionRepository;
         this.screeningRepository = screeningRepository;
         this.movieService = movieService;
+        this.clock = clock;
     }
 
     /**
@@ -133,6 +139,12 @@ public class MovieProposalService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Screening with id " + screeningId + " does not exist."));
 
+        if (!screening.getStartTime().minusHours(24)
+            .isAfter(LocalDateTime.now(clock))) {
+            throw new InvalidRequestException(
+                "Voting must be published more than 24 hours before the screening.");
+        }
+
         //Check whether the screening already has a voting session. Every
         //screening slot has its own session, but a slot has only one.
         if (movieVotingSessionRepository.existsByScreening_Id(screeningId))
@@ -167,6 +179,40 @@ public class MovieProposalService {
         movieProposalRepository.saveAll(movieProposals);
 
         return new PublishedProposals(votingSession, movieProposals);
+    }
+
+    @Transactional
+    public MovieVotingSessionEntity closeVotingSession(Long votingSessionId) {
+
+        if (votingSessionId == null || votingSessionId <= 0) {
+            throw new InvalidRequestException("Invalid voting session ID.");
+        }
+
+        MovieVotingSessionEntity votingSession =
+            movieVotingSessionRepository.findById(votingSessionId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                    "Voting session does not exist."));
+
+        votingSession.close();
+
+        return movieVotingSessionRepository.save(votingSession);
+    }
+
+    @Transactional
+    public MovieProposalEntity removeMovieProposal(Long proposalId) {
+
+        if (proposalId == null || proposalId <= 0) {
+            throw new InvalidRequestException("Invalid movie proposal ID.");
+        }
+
+        MovieProposalEntity proposal =
+            movieProposalRepository.findById(proposalId)
+                .orElseThrow(() -> new ResourceNotFoundException(
+                    "Movie proposal does not exist."));
+
+        proposal.remove();
+
+        return movieProposalRepository.save(proposal);
     }
 
 }

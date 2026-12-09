@@ -162,6 +162,12 @@ public class ScreeningService {
           "The selected time is already booked.");
     }
 
+    if (!screening.getStartTime().equals(startTime)) {
+      movieVotingSessionRepository.findByScreening_Id(screeningId)
+          .ifPresent(session ->
+              session.updateVotingDeadline(startTime, now));
+    }
+
     screening.updateDetails(movie, startTime);
 
     return screeningRepository.save(screening);

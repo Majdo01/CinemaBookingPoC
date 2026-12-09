@@ -35,6 +35,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.ZoneOffset;
+
 @ExtendWith(MockitoExtension.class)
 class MovieProposalServiceTest {
 
@@ -54,11 +57,17 @@ class MovieProposalServiceTest {
 
     @BeforeEach
     void setUp() {
+        Clock clock = Clock.fixed(
+            LocalDateTime.of(2026, 1, 1, 10, 0)
+                .toInstant(ZoneOffset.UTC),
+            ZoneOffset.UTC);
+
         movieProposalService = new MovieProposalService(
-                movieProposalRepository,
-                movieVotingSessionRepository,
-                screeningRepository,
-                movieService);
+            movieProposalRepository,
+            movieVotingSessionRepository,
+            screeningRepository,
+            movieService,
+            clock);
     }
 
     @Test

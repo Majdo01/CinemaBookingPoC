@@ -39,6 +39,9 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.ZoneOffset;
+
 @ExtendWith(MockitoExtension.class)
 class MovieProposalGrpcServiceTest {
 
@@ -58,14 +61,18 @@ class MovieProposalGrpcServiceTest {
 
     @BeforeEach
     void setUp() {
-        // The endpoint delegates to the real business service, so these tests
-        // cover the path from the protobuf request to the protobuf response.
+        Clock clock = Clock.fixed(
+            LocalDateTime.of(2026, 1, 1, 10, 0)
+                .toInstant(ZoneOffset.UTC),
+            ZoneOffset.UTC);
+
         movieProposalGrpcService = new MovieProposalGrpcService(
-                new MovieProposalService(
-                        movieProposalRepository,
-                        movieVotingSessionRepository,
-                        screeningRepository,
-                        movieService));
+            new MovieProposalService(
+                movieProposalRepository,
+                movieVotingSessionRepository,
+                screeningRepository,
+                movieService,
+                clock));
     }
 
     @Test

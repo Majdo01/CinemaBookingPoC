@@ -52,6 +52,12 @@ message UpdateScreeningRequest {
   string start_time = 3;
 }
 
+message UpdateScreeningResponse {
+  bool success = 1;
+  string message = 2;
+  Screening screening = 3;
+}
+
 message CancelScreeningRequest {
   int64 screening_id = 1;
 }
@@ -59,12 +65,6 @@ message CancelScreeningRequest {
 message CancelScreeningResponse {
   bool success = 1;
   string message = 2;
-}
-
-message UpdateScreeningResponse {
-  bool success = 1;
-  string message = 2;
-  Screening screening = 3;
 }
 
 // A reservation of one seat by one student. seat_number is the seat label
@@ -112,7 +112,7 @@ message CancelReservationResponse {
   string message = 2;
 }
 
-message GetReservationsByEmailRequest{
+message GetReservationsByEmailRequest {
   string student_email = 1;
 }
 
@@ -125,7 +125,7 @@ message GetReservationsByEmailResponse {
   repeated ReservationDetails reservations = 1;
 }
 
-message MovieProposal{
+message MovieProposal {
   // Field 1 (movie_title) is kept for wire compatibility with older callers.
   // It is ignored: a proposal references a movie from the catalogue.
   string movie_title = 1;
@@ -133,37 +133,63 @@ message MovieProposal{
   int64 movie_id = 3;
 }
 
-message CreateMovieProposalRequest{
+message CreateMovieProposalRequest {
   int64 screening_id = 1;
   repeated MovieProposal proposals = 2;
 }
 
-message CreateMovieProposalResponse{
+message CreateMovieProposalResponse {
   bool success = 1;
   string message = 2;
-  int64 voting_session_id =3;
-  string status =4;
+  int64 voting_session_id = 3;
+  string status = 4;
   PublishedVotingSession voting_session = 5;
 }
 
 // One stored proposal in its publication order (1, 2, 3).
-message PublishedMovieProposal{
+message PublishedMovieProposal {
   int64 proposal_id = 1;
   int32 position = 2;
   string movie_title = 3;
   string description = 4;
   int64 movie_id = 5;
+  string status = 6;
 }
 
 // A voting session together with the screening it belongs to and the
 // proposals it contains.
-message PublishedVotingSession{
+message PublishedVotingSession {
   int64 voting_session_id = 1;
   int64 screening_id = 2;
   string start_time = 3;
   string room = 4;
   string status = 5;
   repeated PublishedMovieProposal proposals = 6;
+  string voting_deadline = 7;
+}
+
+message CloseVotingSessionRequest {
+  int64 voting_session_id = 1;
+}
+
+message CloseVotingSessionResponse {
+  bool success = 1;
+  string message = 2;
+  int64 voting_session_id = 3;
+  string status = 4;
+  string voting_deadline = 5;
+}
+
+message RemoveMovieProposalRequest {
+  int64 proposal_id = 1;
+}
+
+message RemoveMovieProposalResponse {
+  bool success = 1;
+  string message = 2;
+  int64 proposal_id = 3;
+  int64 voting_session_id = 4;
+  string status = 5;
 }
 
 message VotingResult {
@@ -173,6 +199,7 @@ message VotingResult {
   string description = 4;
   int64 vote_count = 5;
   int64 movie_id = 6;
+  string status = 7;
 }
 
 message GetOpenMovieProposalsRequest {
@@ -208,6 +235,7 @@ message VotingSessionResult {
   string room = 4;
   string status = 5;
   repeated VotingResult proposals = 6;
+  string voting_deadline = 7;
 }
 
 message GetAllVotingResultsRequest {
@@ -216,19 +244,41 @@ message GetAllVotingResultsRequest {
 message GetAllVotingResultsResponse {
   repeated VotingSessionResult sessions = 1;
 }
+
 service ScreeningService {
   rpc ListScreenings(EmptyRequest) returns (ScreeningList);
-  rpc CreateScreening(CreateScreeningRequest) returns (CreateScreeningResponse);
-  rpc UpdateScreening(UpdateScreeningRequest) returns (UpdateScreeningResponse);
-  rpc CancelScreening(CancelScreeningRequest) returns (CancelScreeningResponse);
-  rpc CreateReservation(CreateReservationRequest) returns (CreateReservationResponse);
-  rpc GetReservedSeats(ReservedSeatsRequest) returns (ReservedSeatsResponse);
-  rpc GetReservationsByEmail(GetReservationsByEmailRequest) returns (GetReservationsByEmailResponse);
-  rpc CancelReservation(CancelReservationRequest) returns (CancelReservationResponse);
+
+  rpc CreateScreening(CreateScreeningRequest)
+      returns (CreateScreeningResponse);
+
+  rpc UpdateScreening(UpdateScreeningRequest)
+      returns (UpdateScreeningResponse);
+
+  rpc CancelScreening(CancelScreeningRequest)
+      returns (CancelScreeningResponse);
+
+  rpc CreateReservation(CreateReservationRequest)
+      returns (CreateReservationResponse);
+
+  rpc GetReservedSeats(ReservedSeatsRequest)
+      returns (ReservedSeatsResponse);
+
+  rpc GetReservationsByEmail(GetReservationsByEmailRequest)
+      returns (GetReservationsByEmailResponse);
+
+  rpc CancelReservation(CancelReservationRequest)
+      returns (CancelReservationResponse);
 }
 
-service MovieProposalService{
-  rpc CreateMovieProposals(CreateMovieProposalRequest) returns (CreateMovieProposalResponse);
+service MovieProposalService {
+  rpc CreateMovieProposals(CreateMovieProposalRequest)
+      returns (CreateMovieProposalResponse);
+
+  rpc CloseVotingSession(CloseVotingSessionRequest)
+      returns (CloseVotingSessionResponse);
+
+  rpc RemoveMovieProposal(RemoveMovieProposalRequest)
+      returns (RemoveMovieProposalResponse);
 }
 
 service MovieCatalogueService {
@@ -236,12 +286,14 @@ service MovieCatalogueService {
 }
 
 service MovieVoteService {
+  rpc GetOpenMovieProposals(GetOpenMovieProposalsRequest)
+      returns (GetOpenMovieProposalsResponse);
 
-  rpc GetOpenMovieProposals(GetOpenMovieProposalsRequest)returns (GetOpenMovieProposalsResponse);
+  rpc SubmitVote(SubmitVoteRequest)
+      returns (SubmitVoteResponse);
 
-  rpc SubmitVote(SubmitVoteRequest)returns (SubmitVoteResponse);
-
-  rpc GetVotingResults(GetVotingResultsRequest)returns (GetVotingResultsResponse);
+  rpc GetVotingResults(GetVotingResultsRequest)
+      returns (GetVotingResultsResponse);
 }
 
 service VotingResultsService {

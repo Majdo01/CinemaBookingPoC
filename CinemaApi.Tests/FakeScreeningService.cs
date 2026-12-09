@@ -47,4 +47,11 @@ internal sealed class FakeScreeningService : IScreeningService
 
         return CreateHandler(request, cancellationToken);
     }
+    
+    public Task<UpdateScreeningResponse> UpdateScreeningAsync(
+        UpdateScreeningRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        throw new NotImplementedException();
+    }
 }

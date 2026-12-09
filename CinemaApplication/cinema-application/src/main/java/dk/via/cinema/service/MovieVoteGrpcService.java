@@ -17,44 +17,44 @@ import org.slf4j.LoggerFactory;
 
 import java.util.List;
 
-
-
 @Service
-public class MovieVoteGrpcService extends MovieVoteServiceGrpc.MovieVoteServiceImplBase {
+public class MovieVoteGrpcService
+    extends MovieVoteServiceGrpc.MovieVoteServiceImplBase {
+
     private static final Logger log =
-            LoggerFactory.getLogger(MovieVoteGrpcService.class);
+        LoggerFactory.getLogger(MovieVoteGrpcService.class);
 
     private final MovieVoteService movieVoteService;
 
-    public MovieVoteGrpcService(MovieVoteService movieVoteService)
-    {
+    public MovieVoteGrpcService(MovieVoteService movieVoteService) {
         this.movieVoteService = movieVoteService;
     }
 
     private VotingResult toProto(
-            MovieVoteService.VotingResult result) {
+        MovieVoteService.VotingResult result) {
 
         return VotingResult.newBuilder()
-                .setProposalId(result.proposalId())
-                .setVotingSessionId(result.votingSessionId())
-                .setMovieId(result.movieId() == null ? 0L : result.movieId())
-                .setMovieTitle(result.movieTitle())
-                .setDescription(result.description())
-                .setVoteCount(result.voteCount())
-                .build();
+            .setProposalId(result.proposalId())
+            .setVotingSessionId(result.votingSessionId())
+            .setMovieId(result.movieId() == null ? 0L : result.movieId())
+            .setMovieTitle(result.movieTitle())
+            .setDescription(result.description())
+            .setVoteCount(result.voteCount())
+            .setStatus(result.status())
+            .build();
     }
 
     @Override
     public void getOpenMovieProposals(
-            GetOpenMovieProposalsRequest request,
-            StreamObserver<GetOpenMovieProposalsResponse> responseObserver) {
+        GetOpenMovieProposalsRequest request,
+        StreamObserver<GetOpenMovieProposalsResponse> responseObserver) {
 
         try {
             List<MovieVoteService.VotingResult> proposals =
-                    movieVoteService.getOpenMovieProposals();
+                movieVoteService.getOpenMovieProposals();
 
             GetOpenMovieProposalsResponse.Builder response =
-                    GetOpenMovieProposalsResponse.newBuilder();
+                GetOpenMovieProposalsResponse.newBuilder();
 
             for (MovieVoteService.VotingResult proposal : proposals) {
                 response.addProposals(toProto(proposal));
@@ -66,9 +66,9 @@ public class MovieVoteGrpcService extends MovieVoteServiceGrpc.MovieVoteServiceI
         } catch (ResourceNotFoundException exception) {
 
             responseObserver.onError(
-                    Status.NOT_FOUND
-                            .withDescription(exception.getMessage())
-                            .asRuntimeException());
+                Status.NOT_FOUND
+                    .withDescription(exception.getMessage())
+                    .asRuntimeException());
 
         } catch (Exception exception) {
 
@@ -78,19 +78,19 @@ public class MovieVoteGrpcService extends MovieVoteServiceGrpc.MovieVoteServiceI
 
     @Override
     public void submitVote(
-            SubmitVoteRequest request,
-            StreamObserver<SubmitVoteResponse> responseObserver) {
+        SubmitVoteRequest request,
+        StreamObserver<SubmitVoteResponse> responseObserver) {
 
         try {
             List<MovieVoteService.VotingResult> results =
-                    movieVoteService.submitVote(
-                            request.getMovieProposalId(),
-                            request.getStudentEmail());
+                movieVoteService.submitVote(
+                    request.getMovieProposalId(),
+                    request.getStudentEmail());
 
             SubmitVoteResponse.Builder response =
-                    SubmitVoteResponse.newBuilder()
-                            .setSuccess(true)
-                            .setMessage("Vote submitted successfully.");
+                SubmitVoteResponse.newBuilder()
+                    .setSuccess(true)
+                    .setMessage("Vote submitted successfully.");
 
             for (MovieVoteService.VotingResult result : results) {
                 response.addResults(toProto(result));
@@ -107,16 +107,16 @@ public class MovieVoteGrpcService extends MovieVoteServiceGrpc.MovieVoteServiceI
 
     @Override
     public void getVotingResults(
-            GetVotingResultsRequest request,
-            StreamObserver<GetVotingResultsResponse> responseObserver) {
+        GetVotingResultsRequest request,
+        StreamObserver<GetVotingResultsResponse> responseObserver) {
 
         try {
             List<MovieVoteService.VotingResult> results =
-                    movieVoteService.getVotingResults(
-                            request.getVotingSessionId());
+                movieVoteService.getVotingResults(
+                    request.getVotingSessionId());
 
             GetVotingResultsResponse.Builder response =
-                    GetVotingResultsResponse.newBuilder();
+                GetVotingResultsResponse.newBuilder();
 
             for (MovieVoteService.VotingResult result : results) {
                 response.addResults(toProto(result));
@@ -132,44 +132,44 @@ public class MovieVoteGrpcService extends MovieVoteServiceGrpc.MovieVoteServiceI
     }
 
     private void handleError(
-            Exception exception,
-            StreamObserver<?> responseObserver) {
+        Exception exception,
+        StreamObserver<?> responseObserver) {
 
         Status status;
 
         if (exception instanceof InvalidRequestException) {
 
             status = Status.INVALID_ARGUMENT
-                    .withDescription(exception.getMessage());
+                .withDescription(exception.getMessage());
 
         } else if (exception instanceof ResourceNotFoundException) {
 
             status = Status.NOT_FOUND
-                    .withDescription(exception.getMessage());
+                .withDescription(exception.getMessage());
 
         } else if (exception instanceof ConflictException) {
 
             status = Status.ALREADY_EXISTS
-                    .withDescription(exception.getMessage());
+                .withDescription(exception.getMessage());
 
         } else if (exception instanceof DataIntegrityViolationException
-                && isDuplicateVote(exception)) {
+            && isDuplicateVote(exception)) {
 
             status = Status.ALREADY_EXISTS
-                    .withDescription(
-                            "You have already voted in this voting session.");
+                .withDescription(
+                    "You have already voted in this voting session.");
 
         } else if (exception instanceof DataAccessResourceFailureException) {
 
             status = Status.UNAVAILABLE
-                    .withDescription("Database is unavailable.");
+                .withDescription("Database is unavailable.");
 
         } else {
 
             log.error("Movie voting operation failed", exception);
 
             status = Status.INTERNAL
-                    .withDescription("Movie voting operation failed.");
+                .withDescription("Movie voting operation failed.");
         }
 
         responseObserver.onError(status.asRuntimeException());
@@ -180,8 +180,8 @@ public class MovieVoteGrpcService extends MovieVoteServiceGrpc.MovieVoteServiceI
         while (exception != null) {
 
             if (exception.getMessage() != null
-                    && exception.getMessage().contains(
-                    "uq_movie_votes_session_email")) {
+                && exception.getMessage().contains(
+                "uq_movie_votes_session_email")) {
 
                 return true;
             }

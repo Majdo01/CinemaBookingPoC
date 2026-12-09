@@ -29,6 +29,9 @@ public class MovieProposalEntity {
   @Column(name = "proposal_position", nullable = false)
   private int position;
 
+  @Column(name = "status", nullable = false)
+  private String status;
+
   public MovieProposalEntity(
       MovieVotingSessionEntity votingSession,
       MovieEntity movie,
@@ -38,6 +41,7 @@ public class MovieProposalEntity {
     this.movie = movie;
     this.description = description;
     this.position = position;
+    this.status = "OPEN";
   }
 
   public MovieProposalEntity() {
@@ -69,5 +73,13 @@ public class MovieProposalEntity {
 
   public int getPosition() {
     return position;
+  }
+
+  public String getStatus() {
+    return status;
+  }
+
+  public void remove() {
+    this.status = "REMOVED";
   }
 }

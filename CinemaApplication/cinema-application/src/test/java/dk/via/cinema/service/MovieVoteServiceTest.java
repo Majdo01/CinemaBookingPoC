@@ -27,6 +27,9 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.time.Clock;
+import java.time.ZoneOffset;
+
 /**
  * Publishing proposals for several screening slots means several voting
  * sessions can be OPEN. This test keeps the existing student voting code
@@ -49,10 +52,16 @@ class MovieVoteServiceTest {
 
     @BeforeEach
     void setUp() {
+        Clock clock = Clock.fixed(
+            LocalDateTime.of(2026, 1, 1, 10, 0)
+                .toInstant(ZoneOffset.UTC),
+            ZoneOffset.UTC);
+
         movieVoteService = new MovieVoteService(
-                movieVoteRepository,
-                movieProposalRepository,
-                movieVotingSessionRepository);
+            movieVoteRepository,
+            movieProposalRepository,
+            movieVotingSessionRepository,
+            clock);
     }
 
     @Test

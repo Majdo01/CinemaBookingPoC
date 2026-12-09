@@ -11,44 +11,50 @@ import org.springframework.stereotype.Service;
 import java.util.List;
 
 @Service
-public class VotingResultsGrpcService extends VotingResultsServiceGrpc.VotingResultsServiceImplBase {
+public class VotingResultsGrpcService
+    extends VotingResultsServiceGrpc.VotingResultsServiceImplBase {
+
     private static final Logger log =
-            LoggerFactory.getLogger(VotingResultsGrpcService.class);
+        LoggerFactory.getLogger(VotingResultsGrpcService.class);
 
     private final VotingResultsService votingResultsService;
 
-    public VotingResultsGrpcService(VotingResultsService votingResultsService)
-    {
+    public VotingResultsGrpcService(
+        VotingResultsService votingResultsService) {
+
         this.votingResultsService = votingResultsService;
     }
 
     private VotingResult toProto(
-            MovieVoteService.VotingResult result) {
+        MovieVoteService.VotingResult result) {
 
         return VotingResult.newBuilder()
-                .setProposalId(result.proposalId())
-                .setVotingSessionId(result.votingSessionId())
-                .setMovieId(result.movieId() == null
-                        ? 0L : result.movieId())
-                .setMovieTitle(result.movieTitle())
-                .setDescription(result.description())
-                .setVoteCount(result.voteCount())
-                .build();
+            .setProposalId(result.proposalId())
+            .setVotingSessionId(result.votingSessionId())
+            .setMovieId(result.movieId() == null
+                ? 0L : result.movieId())
+            .setMovieTitle(result.movieTitle())
+            .setDescription(result.description())
+            .setVoteCount(result.voteCount())
+            .setStatus(result.status())
+            .build();
     }
 
     private VotingSessionResult toProto(
-            VotingResultsService.VotingSessionResult result) {
+        VotingResultsService.VotingSessionResult result) {
 
         VotingSessionResult.Builder response =
-                VotingSessionResult.newBuilder()
-                        .setVotingSessionId(result.votingSessionId())
-                        .setScreeningId(result.screeningId())
-                        .setStartTime(result.startTime().toString())
-                        .setRoom(result.room())
-                        .setStatus(result.status());
+            VotingSessionResult.newBuilder()
+                .setVotingSessionId(result.votingSessionId())
+                .setScreeningId(result.screeningId())
+                .setStartTime(result.startTime().toString())
+                .setRoom(result.room())
+                .setStatus(result.status())
+                .setVotingDeadline(
+                    result.votingDeadline().toString());
 
         for (MovieVoteService.VotingResult proposal
-                : result.proposals()) {
+            : result.proposals()) {
 
             response.addProposals(toProto(proposal));
         }
@@ -58,19 +64,19 @@ public class VotingResultsGrpcService extends VotingResultsServiceGrpc.VotingRes
 
     @Override
     public void getAllVotingResults(
-            GetAllVotingResultsRequest request,
-            StreamObserver<GetAllVotingResultsResponse> responseObserver) {
+        GetAllVotingResultsRequest request,
+        StreamObserver<GetAllVotingResultsResponse> responseObserver) {
 
         try {
 
             List<VotingResultsService.VotingSessionResult> results =
-                    votingResultsService.getAllVotingResults();
+                votingResultsService.getAllVotingResults();
 
             GetAllVotingResultsResponse.Builder response =
-                    GetAllVotingResultsResponse.newBuilder();
+                GetAllVotingResultsResponse.newBuilder();
 
             for (VotingResultsService.VotingSessionResult result
-                    : results) {
+                : results) {
 
                 response.addSessions(toProto(result));
             }
@@ -83,19 +89,19 @@ public class VotingResultsGrpcService extends VotingResultsServiceGrpc.VotingRes
             log.error("Database unavailable", exception);
 
             responseObserver.onError(
-                    Status.UNAVAILABLE
-                            .withDescription("Database is unavailable.")
-                            .asRuntimeException());
+                Status.UNAVAILABLE
+                    .withDescription("Database is unavailable.")
+                    .asRuntimeException());
 
         } catch (Exception exception) {
 
             log.error("Retrieving voting results failed", exception);
 
             responseObserver.onError(
-                    Status.INTERNAL
-                            .withDescription(
-                                    "Voting results could not be retrieved.")
-                            .asRuntimeException());
+                Status.INTERNAL
+                    .withDescription(
+                        "Voting results could not be retrieved.")
+                    .asRuntimeException());
         }
     }
 }

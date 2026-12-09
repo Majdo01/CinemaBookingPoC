@@ -12,61 +12,79 @@ import dk.via.cinema.repository.MovieVotingSessionRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
 @Service
 public class MovieVoteService {
+
     private final MovieVoteRepository movieVoteRepository;
     private final MovieProposalRepository movieProposalRepository;
-    private  final MovieVotingSessionRepository movieVotingSessionRepository;
+    private final MovieVotingSessionRepository movieVotingSessionRepository;
+    private final Clock clock;
 
-    public MovieVoteService(MovieVoteRepository movieVoteRepository,
-                            MovieProposalRepository movieProposalRepository,
-                            MovieVotingSessionRepository movieVotingSessionRepository)
-    {
+    public MovieVoteService(
+        MovieVoteRepository movieVoteRepository,
+        MovieProposalRepository movieProposalRepository,
+        MovieVotingSessionRepository movieVotingSessionRepository,
+        Clock clock) {
+
         this.movieVoteRepository = movieVoteRepository;
         this.movieProposalRepository = movieProposalRepository;
         this.movieVotingSessionRepository = movieVotingSessionRepository;
+        this.clock = clock;
     }
 
     public record VotingResult(
-            Long proposalId,
-            Long votingSessionId,
-            Long movieId,
-            String movieTitle,
-            String description,
-            long voteCount)
-    {}
+        Long proposalId,
+        Long votingSessionId,
+        Long movieId,
+        String movieTitle,
+        String description,
+        long voteCount,
+        String status) {
+    }
 
     @Transactional(readOnly = true)
     public List<VotingResult> getVotingResults(Long votingSessionId) {
+        return getVotingResults(votingSessionId, false);
+    }
+
+    private List<VotingResult> getVotingResults(
+        Long votingSessionId, boolean onlyOpen) {
 
         if (!movieVotingSessionRepository.existsById(votingSessionId)) {
             throw new ResourceNotFoundException(
-                    "Voting session does not exist.");
+                "Voting session does not exist.");
         }
 
         List<MovieProposalEntity> proposals =
-                movieProposalRepository.findByVotingSession_IdOrderByPositionAsc(
-                        votingSessionId);
+            movieProposalRepository.findByVotingSession_IdOrderByPositionAsc(
+                votingSessionId);
 
         List<VotingResult> results = new ArrayList<>();
 
         for (MovieProposalEntity proposal : proposals) {
 
+            if (onlyOpen && !"OPEN".equals(proposal.getStatus())) {
+                continue;
+            }
+
             long voteCount =
-                    movieVoteRepository.countByMovieProposal_Id(
-                            proposal.getId());
+                movieVoteRepository.countByMovieProposal_Id(
+                    proposal.getId());
 
             results.add(new VotingResult(
-                    proposal.getId(),
-                    votingSessionId,
-                    proposal.getMovieId(),
-                    proposal.getMovieTitle(),
-                    proposal.getDescription(),
-                    voteCount));
+                proposal.getId(),
+                votingSessionId,
+                proposal.getMovieId(),
+                proposal.getMovieTitle(),
+                proposal.getDescription(),
+                voteCount,
+                proposal.getStatus()));
         }
 
         return results;
@@ -76,20 +94,28 @@ public class MovieVoteService {
     public List<VotingResult> getOpenMovieProposals() {
 
         List<MovieVotingSessionEntity> openSessions =
-                movieVotingSessionRepository
-                        .findByStatusOrderByScreening_StartTimeAsc("OPEN");
+            movieVotingSessionRepository
+                .findByStatusOrderByScreening_StartTimeAsc("OPEN");
 
         if (openSessions.isEmpty()) {
             throw new ResourceNotFoundException(
-                    "No open voting session available.");
+                "No open voting session available.");
         }
 
-        // Every screening slot has its own voting session, so several sessions
-        // can be open at the same time; the earliest screening comes first.
         List<VotingResult> results = new ArrayList<>();
 
+        LocalDateTime now = LocalDateTime.now(clock);
+
         for (MovieVotingSessionEntity openSession : openSessions) {
-            results.addAll(getVotingResults(openSession.getId()));
+
+            // Skip sessions whose voting deadline has been reached.
+            if (!openSession.getVotingDeadline().isAfter(now)) {
+                continue;
+            }
+
+            // Include only active movie proposals.
+            results.addAll(
+                getVotingResults(openSession.getId(), true));
         }
 
         return results;
@@ -97,70 +123,75 @@ public class MovieVoteService {
 
     @Transactional
     public List<VotingResult> submitVote(
-            Long movieProposalId,
-            String studentEmail) {
+        Long movieProposalId,
+        String studentEmail) {
 
-        // Validate the proposal ID
+        // Validate the proposal ID.
         if (movieProposalId == null || movieProposalId <= 0) {
             throw new InvalidRequestException(
-                    "Invalid movie proposal ID.");
+                "Invalid movie proposal ID.");
         }
 
-        // Validate the email
+        // Validate the email.
         if (studentEmail == null || studentEmail.isBlank()) {
             throw new InvalidRequestException(
-                    "Email address is required.");
+                "Email address is required.");
         }
 
-        // Normalise the email
+        // Normalise the email.
         studentEmail = studentEmail.trim()
-                .toLowerCase(Locale.ROOT);
+            .toLowerCase(Locale.ROOT);
 
-        // Validate the email format
+        // Validate the email format.
         if (studentEmail.length() > 255 ||
-                !studentEmail.matches(
-                        "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
+            !studentEmail.matches(
+                "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
 
             throw new InvalidRequestException(
-                    "Invalid email address format.");
+                "Invalid email address format.");
         }
 
-        // Retrieve the selected movie proposal
+        // Retrieve the selected movie proposal.
         MovieProposalEntity movieProposal =
-                movieProposalRepository.findById(movieProposalId)
-                        .orElseThrow(() ->
-                                new ResourceNotFoundException(
-                                        "Movie proposal does not exist."));
+            movieProposalRepository.findById(movieProposalId)
+                .orElseThrow(() ->
+                    new ResourceNotFoundException(
+                        "Movie proposal does not exist."));
 
-        // Retrieve the associated voting session
+        // Retrieve the associated voting session.
         MovieVotingSessionEntity votingSession =
-                movieProposal.getVotingSession();
+            movieProposal.getVotingSession();
 
-        // Check whether the voting session is open
-        if (!"OPEN".equals(votingSession.getStatus())) {
+        // Check the session status and voting deadline.
+        if (!"OPEN".equals(votingSession.getStatus())
+            || !votingSession.getVotingDeadline()
+            .isAfter(LocalDateTime.now(clock))) {
+
             throw new InvalidRequestException(
-                    "The voting session is closed.");
+                "The voting session is closed.");
         }
 
-        // Check whether the student has already voted
+        // Check whether the movie proposal is available.
+        if (!"OPEN".equals(movieProposal.getStatus())) {
+            throw new InvalidRequestException(
+                "The movie proposal is no longer available.");
+        }
+
+        // Check whether the student has already voted.
         if (movieVoteRepository
-                .existsByVotingSession_IdAndStudentEmail(
-                        votingSession.getId(),
-                        studentEmail)) {
+            .existsByVotingSession_IdAndStudentEmail(
+                votingSession.getId(),
+                studentEmail)) {
 
             throw new ConflictException(
-                    "You have already voted in this voting session.");
+                "You have already voted in this voting session.");
         }
 
-
-        var vote =
-                new MovieVoteEntity(
-                        movieProposal,
-                        studentEmail);
-
+        var vote = new MovieVoteEntity(
+            movieProposal,
+            studentEmail);
 
         movieVoteRepository.saveAndFlush(vote);
-
 
         return getVotingResults(votingSession.getId());
     }
