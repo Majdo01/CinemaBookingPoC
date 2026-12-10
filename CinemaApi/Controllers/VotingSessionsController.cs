@@ -242,6 +242,95 @@ public class VotingSessionsController : ControllerBase
                 exception, logger, "creating movie proposals");
         }
     }
+    
+    /// <summary>
+    /// Closes an existing voting session.
+    /// </summary>
+    [HttpPost("{votingSessionId:long}/close")]
+    [Authorize(Roles = AdminRoles.Admin)]
+    public async Task<IActionResult> CloseVotingSession(
+        long votingSessionId,
+        CancellationToken cancellationToken)
+    {
+        if (votingSessionId <= 0)
+        {
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                "Voting session ID must be greater than 0.");
+        }
+
+        try
+        {
+            var response = await movieProposalService.CloseVotingSessionAsync(
+                new CloseVotingSessionRequest
+                {
+                    VotingSessionId = votingSessionId
+                },
+                cancellationToken);
+
+            if (!response.Success)
+            {
+                return GrpcErrorHandler.Error(
+                    StatusCodes.Status400BadRequest,
+                    string.IsNullOrWhiteSpace(response.Message)
+                        ? "The voting session could not be closed."
+                        : response.Message);
+            }
+
+            return Ok(new
+            {
+                response.VotingSessionId,
+                response.Status,
+                response.VotingDeadline,
+                response.Message
+            });
+        }
+        catch (RpcException exception)
+        {
+            return GrpcErrorHandler.GrpcFailure(
+                exception, logger, "closing a voting session");
+        }
+    }
+    
+    [HttpDelete("~/api/movie-proposals/{proposalId:long}")]
+    [Authorize(Roles = AdminRoles.Admin)]
+    public async Task<IActionResult> RemoveMovieProposal(
+        long proposalId,
+        CancellationToken cancellationToken)
+    {
+        if (proposalId <= 0)
+        {
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                "Proposal ID must be greater than 0.");
+        }
+
+        try
+        {
+            var response = await movieProposalService.RemoveMovieProposalAsync(
+                new RemoveMovieProposalRequest
+                {
+                    ProposalId = proposalId
+                },
+                cancellationToken);
+
+            if (!response.Success)
+            {
+                return GrpcErrorHandler.Error(
+                    StatusCodes.Status400BadRequest,
+                    string.IsNullOrWhiteSpace(response.Message)
+                        ? "The movie proposal could not be removed."
+                        : response.Message);
+            }
+
+            return NoContent();
+        }
+        catch (RpcException exception)
+        {
+            return GrpcErrorHandler.GrpcFailure(
+                exception, logger, "removing a movie proposal");
+        }
+    }
 
     private static VotingResultDto ToDto(VotingResult proposal) =>
         new(
