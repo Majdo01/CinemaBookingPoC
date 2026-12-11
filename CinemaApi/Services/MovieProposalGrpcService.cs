@@ -25,6 +25,30 @@ public class MovieProposalGrpcService : IMovieProposalService
                 cancellationToken: cancellationToken)
             .ResponseAsync;
     }
+    
+    public async Task<CloseVotingSessionResponse> CloseVotingSessionAsync(
+        CloseVotingSessionRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return await client
+            .CloseVotingSessionAsync(
+                request,
+                deadline: CallDeadline,
+                cancellationToken: cancellationToken)
+            .ResponseAsync;
+    }
+
+    public async Task<RemoveMovieProposalResponse> RemoveMovieProposalAsync(
+        RemoveMovieProposalRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return await client
+            .RemoveMovieProposalAsync(
+                request,
+                deadline: CallDeadline,
+                cancellationToken: cancellationToken)
+            .ResponseAsync;
+    }
 
     public async Task<CloseVotingSessionResponse> CloseVotingSessionAsync(
         CloseVotingSessionRequest request,
