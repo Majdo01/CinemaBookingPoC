@@ -1,6 +1,6 @@
 # UML – Cinema Booking System
 
-Nine diagrams, all drawn from the code that exists in this repository. Each
+Eleven diagrams, all drawn from the code that exists in this repository. Each
 diagram type has its own folder:
 
 ```text
@@ -10,6 +10,9 @@ docs/uml/
 ├── c2-container/
 ├── c3-component/
 ├── c4-code/
+│   ├── tier-1-presentation/
+│   ├── tier-2-application/
+│   └── tier-3-data/
 ├── architecture/
 ├── class-diagrams/
 └── sequence-diagrams/
@@ -20,7 +23,9 @@ docs/uml/
 | `c1-system-context/` | C4 System Context diagram |
 | `c2-container/` | C4 Container diagram |
 | `c3-component/` | C4 Component diagram of the C# REST API |
-| `c4-code/` | Four C4 Code diagrams |
+| `c4-code/tier-1-presentation/` | No C4 Code diagrams yet (empty) |
+| `c4-code/tier-2-application/` | Four C4 Code diagrams of the application tier |
+| `c4-code/tier-3-data/` | Two C4 Code diagrams of the data tier |
 | `architecture/` | Uploaded three-tier architecture image and its corrected version |
 | `class-diagrams/` | Consolidated UML class diagram |
 | `sequence-diagrams/` | UML sequence diagrams |
@@ -33,10 +38,12 @@ file names did not change when the folders were introduced.
 | `c1-system-context/system-context-diagram.puml` / `.svg` / `.png` | C4 System Context diagram: the two user roles and the system |
 | `c2-container/container-diagram.puml` / `.svg` / `.png` | C4 Container diagram: Blazor, C# API, Java application, PostgreSQL |
 | `c3-component/component-diagram.puml` / `.svg` / `.png` | C4 Component diagram of the C# REST API |
-| `c4-code/code-movie-proposal-management.puml` / `.svg` / `.png` | C4 Code diagram: movie proposal management |
-| `c4-code/code-voting-management.puml` / `.svg` / `.png` | C4 Code diagram: voting management |
-| `c4-code/code-reservation-management.puml` / `.svg` / `.png` | C4 Code diagram: reservation management |
-| `c4-code/code-administrator-authentication.puml` / `.svg` / `.png` | C4 Code diagram: administrator authentication |
+| `c4-code/tier-2-application/code-movie-proposal-management.puml` / `.svg` / `.png` | C4 Code diagram: movie proposal management (Tier 2) |
+| `c4-code/tier-2-application/code-voting-management.puml` / `.svg` / `.png` | C4 Code diagram: voting management (Tier 2) |
+| `c4-code/tier-2-application/code-reservation-management.puml` / `.svg` / `.png` | C4 Code diagram: reservation management (Tier 2) |
+| `c4-code/tier-2-application/code-administrator-authentication.puml` / `.svg` / `.png` | C4 Code diagram: administrator authentication (Tier 2) |
+| `c4-code/tier-3-data/code-database-entity-model.puml` / `.svg` / `.png` | C4 Code diagram: database persistence and entity model (Tier 3) |
+| `c4-code/tier-3-data/code-repositories-and-migrations.puml` / `.svg` / `.png` | C4 Code diagram: repositories and database migrations (Tier 3) |
 | `class-diagrams/class-diagram.puml` / `.svg` / `.png` | One consolidated UML class diagram of the whole system |
 | `sequence-diagrams/create-screening-sequence.puml` / `.svg` / `.png` | Create Screening sequence diagram, including the administrator guard and the backend screening rules |
 
@@ -46,8 +53,8 @@ Run the commands from `docs/uml/`; the paths are relative to that folder:
 
 ```bash
 cd docs/uml
-java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tsvg c1-system-context/system-context-diagram.puml c2-container/container-diagram.puml c3-component/component-diagram.puml c4-code/code-movie-proposal-management.puml c4-code/code-voting-management.puml c4-code/code-reservation-management.puml c4-code/code-administrator-authentication.puml class-diagrams/class-diagram.puml sequence-diagrams/create-screening-sequence.puml
-java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tpng c1-system-context/system-context-diagram.puml c2-container/container-diagram.puml c3-component/component-diagram.puml c4-code/code-movie-proposal-management.puml c4-code/code-voting-management.puml c4-code/code-reservation-management.puml c4-code/code-administrator-authentication.puml class-diagrams/class-diagram.puml sequence-diagrams/create-screening-sequence.puml
+java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tsvg c1-system-context/system-context-diagram.puml c2-container/container-diagram.puml c3-component/component-diagram.puml c4-code/tier-2-application/code-movie-proposal-management.puml c4-code/tier-2-application/code-voting-management.puml c4-code/tier-2-application/code-reservation-management.puml c4-code/tier-2-application/code-administrator-authentication.puml c4-code/tier-3-data/code-database-entity-model.puml c4-code/tier-3-data/code-repositories-and-migrations.puml class-diagrams/class-diagram.puml sequence-diagrams/create-screening-sequence.puml
+java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tpng c1-system-context/system-context-diagram.puml c2-container/container-diagram.puml c3-component/component-diagram.puml c4-code/tier-2-application/code-movie-proposal-management.puml c4-code/tier-2-application/code-voting-management.puml c4-code/tier-2-application/code-reservation-management.puml c4-code/tier-2-application/code-administrator-authentication.puml c4-code/tier-3-data/code-database-entity-model.puml c4-code/tier-3-data/code-repositories-and-migrations.puml class-diagrams/class-diagram.puml sequence-diagrams/create-screening-sequence.puml
 ```
 
 PlantUML writes each export next to its `.puml` file, so the folder layout stays
@@ -129,15 +136,32 @@ diagram readable. They are listed in the class diagram section below.
 
 ## Code (Level 4)
 
-The four code diagrams zoom into one component of the component diagram each.
-They show only the classes and interfaces that are needed to understand that
-component, and they keep the parent component's name in the diagram title. The
-Java gRPC endpoints are drawn as outer boxes because the C# components call
-them; their internal classes are not part of these diagrams.
+The six code diagrams are grouped by architectural tier inside `c4-code/`, one
+folder per tier. Each diagram zooms into one part of the system and shows only
+the classes and interfaces that are needed to understand that part.
 
-### Movie Proposal Management
+| Folder | Tier | Diagrams |
+| --- | --- | --- |
+| `c4-code/tier-1-presentation/` | Tier 1 – Presentation | None yet. The folder is empty on purpose. |
+| `c4-code/tier-2-application/` | Tier 2 – Application | Four: movie proposal management, voting management, reservation management, administrator authentication |
+| `c4-code/tier-3-data/` | Tier 3 – Data | Two: database persistence and entity model, repositories and database migrations |
 
-`c4-code/code-movie-proposal-management` expands the `VotingSessionsController`,
+### Tier 1 – Presentation
+
+`c4-code/tier-1-presentation/` holds no C4 Code diagram. The Blazor client is
+drawn in the container diagram and the class diagram only. No diagram is added
+here until a real code-level view of the client exists.
+
+### Tier 2 – Application
+
+The four diagrams in `c4-code/tier-2-application/` expand a component of the C3
+component diagram and keep its name in the title. The Java gRPC endpoints are
+drawn as outer boxes because the C# components call them; their internal
+classes are not part of these diagrams.
+
+#### Movie Proposal Management
+
+`c4-code/tier-2-application/code-movie-proposal-management` expands the `VotingSessionsController`,
 `MovieProposalsController`, `IMovieProposalService` and
 `MovieProposalGrpcService` boxes of the component diagram. It covers publishing
 a voting session with three proposals, closing a session and removing one
@@ -153,9 +177,9 @@ proposal, all of them administrator operations.
 | `MovieProposalGrpcService` | `CinemaApi/Services/MovieProposalGrpcService.cs` | Wraps the generated `MovieProposalServiceClient` with a 10 s deadline |
 | `MovieProposalGrpcService` (Java) | `CinemaApplication/.../service/MovieProposalGrpcService.java` | gRPC endpoint; delegates to `MovieProposalService` |
 
-### Voting Management
+#### Voting Management
 
-`c4-code/code-voting-management` expands the `VotingSessionsController` vote
+`c4-code/tier-2-application/code-voting-management` expands the `VotingSessionsController` vote
 route,
 the `MovieVotesController`, `IMovieVoteService`, `MovieVoteGrpcService`,
 `IVotingResultsService` and `VotingResultsGrpcService` boxes of the component
@@ -175,9 +199,9 @@ route.
 | `VotingResultsGrpcService` | `CinemaApi/Services/VotingResultsGrpcService.cs` | Wraps `VotingResultsServiceClient`, 10 s deadline |
 | `MovieVoteGrpcService`, `VotingResultsGrpcService` (Java) | `CinemaApplication/.../service/` | gRPC endpoints; delegate to `MovieVoteService` and `VotingResultsService` |
 
-### Reservation Management
+#### Reservation Management
 
-`c4-code/code-reservation-management` expands the `ReservationsController`,
+`c4-code/tier-2-application/code-reservation-management` expands the `ReservationsController`,
 `AdminReservationsController`, `IReservationService` and
 `ReservationGrpcService` boxes of the component diagram. It covers the public
 seat map, the student's own reservations, the administrator read model and the
@@ -194,9 +218,9 @@ two reservation rules that the Java service enforces.
 | `ScreeningGrpcService` (Java) | `CinemaApplication/.../service/ScreeningGrpcService.java` | gRPC endpoint for the reservation RPCs |
 | `ReservationService` (Java) | `CinemaApplication/.../service/ReservationService.java` | Domain rules: free seat, one seat per student, screening not started |
 
-### Administrator Authentication
+#### Administrator Authentication
 
-`c4-code/code-administrator-authentication` expands the `AuthController`,
+`c4-code/tier-2-application/code-administrator-authentication` expands the `AuthController`,
 `AdminAuthenticationGrpcService`, `JwtTokenService` and JWT bearer
 authentication boxes of the component diagram. It shows the credential check
 and the token that the rest of the API validates.
@@ -213,6 +237,56 @@ and the token that the rest of the API validates.
 | `JwtOptions` | `CinemaApi/Options/JwtOptions.cs` | Issuer, audience, signing key and expiry, bound from the `Jwt` section |
 | JWT bearer authentication | `CinemaApi/Program.cs` (`AddJwtBearer`) | Validates the token on every administrator route; the role claim feeds `AdminRoles.Admin` |
 | `AdminAuthenticationGrpcService` (Java) | `CinemaApplication/.../service/AdminAuthenticationGrpcService.java` | gRPC endpoint; delegates to `AdminAuthenticationService` and `AdminRepository` |
+
+### Tier 3 – Data
+
+The two diagrams in `c4-code/tier-3-data/` open the data layer of the Java
+application and the PostgreSQL database.
+
+#### Database Persistence & Entity Model
+
+`c4-code/tier-3-data/code-database-entity-model` is the C4 Code view of Tier 3. It shows the
+seven JPA entities, the table each one maps to, the primary keys and every
+foreign key, and the constraints that the Flyway migrations create. Hibernate
+is drawn as the persistence provider between the entities and PostgreSQL.
+
+| Element | Source | Responsibility |
+| --- | --- | --- |
+| `MovieEntity` (`movies`) | `CinemaApplication/.../entity/MovieEntity.java` | Catalogue row: `id` PK, `title` UNIQUE |
+| `ScreeningEntity` (`screenings`) | `.../entity/ScreeningEntity.java` | `movie_id` FK to `movies` (nullable for legacy rows), `movie_title` kept as legacy column, `start_time`, `room` |
+| `ReservationEntity` (`reservations`) | `.../entity/ReservationEntity.java` | `screening_id` FK NOT NULL; UNIQUE (`screening_id`, `seat_number`) and UNIQUE (`screening_id`, `student_email`) |
+| `MovieVotingSessionEntity` (`movie_voting_sessions`) | `.../entity/MovieVotingSessionEntity.java` | `screening_id` FK UNIQUE, so one session per screening; CHECK on `status`; `voting_deadline` |
+| `MovieProposalEntity` (`movie_proposals`) | `.../entity/MovieProposalEntity.java` | FKs to session and movie; UNIQUE (`voting_session_id`, `proposal_position`) and UNIQUE (`voting_session_id`, `movie_id`); CHECK on `position` and `status` |
+| `MovieVoteEntity` (`movie_votes`) | `.../entity/MovieVoteEntity.java` | FKs to session and proposal; UNIQUE (`voting_session_id`, `student_email`) |
+| `AdminEntity` (`administrators`) | `.../entity/AdminEntity.java` | `email` UNIQUE, `password_hash` (BCrypt), CHECK `role IN ('ADMIN')`; no seed row |
+| Spring Data JPA / Hibernate | `application.properties` | `ddl-auto=validate`, `open-in-view=false`, schema `public`; the only writer of the database |
+| `cinema_booking` | PostgreSQL on `localhost:5432` | Holds the tables and `flyway_schema_history` |
+
+#### Repositories & Database Migrations
+
+`c4-code/tier-3-data/code-repositories-and-migrations` is the second Tier 3 diagram. It
+shows the seven Spring Data repositories and the entity each one manages, the
+Flyway mechanism, the ten migration files grouped by area, and the order in
+which startup migrates, validates the schema and creates the repository beans.
+
+| Element | Source | Responsibility |
+| --- | --- | --- |
+| `ScreeningRepository` | `.../repository/ScreeningRepository.java` | `existsByStartTimeAndRoom`, `existsByStartTimeAndRoomAndIdNot` |
+| `ReservationRepository` | `.../repository/ReservationRepository.java` | `findByScreening_IdOrderByIdAsc`, `existsByScreening_IdAndSeatNumber`, `removeByIdAndStudentEmail` (`@Query`) |
+| `MovieRepository` | `.../repository/MovieRepository.java` | `findAllByOrderByTitleAsc` |
+| `MovieVotingSessionRepository` | `.../repository/MovieVotingSessionRepository.java` | `findByScreening_Id`, `findByStatusOrderByScreening_StartTimeAsc`, `findAllByOrderByScreening_StartTimeDesc` |
+| `MovieProposalRepository` | `.../repository/MovieProposalRepository.java` | `findByVotingSession_IdOrderByPositionAsc` |
+| `MovieVoteRepository` | `.../repository/MovieVoteRepository.java` | `existsByVotingSession_IdAndStudentEmail`, `countByMovieProposal_Id` |
+| `AdminRepository` | `.../repository/AdminRepository.java` | `findByEmailIgnoreCase`, `existsByEmailIgnoreCase` |
+| `CinemaApplication` | `.../cinema_application/CinemaApplication.java` | `@EntityScan` on `dk.via.cinema.entity`, `@EnableJpaRepositories` on `dk.via.cinema.repository` |
+| Flyway | `application.properties` | `spring.flyway.enabled=true`, `locations=classpath:db/migration`, `schemas=public` |
+| Migrations | `CinemaApplication/.../resources/db/migration/` | V1–V2 screenings and seed rows, V3–V4 reservations, V5–V7 voting sessions, proposals and votes, V8 movie catalogue and its foreign keys, V9 administrators, V10 voting deadline and proposal status |
+| Hibernate schema validation | `spring.jpa.hibernate.ddl-auto=validate` | Checks the entity mapping against the migrated schema at startup |
+| `AdminBootstrap` | `.../config/AdminBootstrap.java` | `ApplicationRunner` that creates the first administrator through `AdminAuthenticationService` and `AdminRepository` |
+
+Ordinary CRUD uses the methods that `JpaRepository` supplies; only the special
+reads are declared on the interfaces. Flyway owns the schema, so the diagram
+shows no `CREATE TABLE` from Hibernate.
 
 # Architecture diagrams
 

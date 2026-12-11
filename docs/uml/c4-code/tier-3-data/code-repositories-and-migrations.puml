@@ -1,0 +1,114 @@
+@startuml code-repositories-and-migrations
+' Cinema Booking PoC - C4 Level 4 (code) diagram for Tier 3 (data layer).
+' Shows the Spring Data JPA repositories, the entities they manage, Flyway and
+' the migration files that own the schema, and where they sit in startup.
+' Real types only: CinemaApplication/.../repository/, .../entity/,
+' .../resources/db/migration/, .../config/AdminBootstrap.java,
+' .../CinemaApplication.java and .../resources/application.properties.
+' The tables and constraints are drawn in code-database-entity-model.puml.
+
+title CinemaBookingPoC — Code Diagram: Repositories & Database Migrations
+
+hide stereotype
+hide circle
+hide empty members
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam dpi 120
+skinparam ArrowColor #000000
+skinparam ArrowFontColor #000000
+skinparam ArrowFontSize 11
+skinparam classAttributeIconSize 0
+skinparam noteBackgroundColor #FFFFFF
+skinparam noteBorderColor #000000
+skinparam noteFontColor #000000
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+  HeaderBackgroundColor #FFFFFF
+  StereotypeFontColor #000000
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+}
+skinparam nodesep 20
+skinparam ranksep 40
+
+package "Spring Data JPA repositories\n«dk.via.cinema.repository, all extend JpaRepository»" as Repositories {
+
+  interface "ScreeningRepository\n«existsByStartTimeAndRoom, …»" as ScreeningRepo
+  interface "ReservationRepository\n«findByScreening_IdOrderByIdAsc, …»" as ReservationRepo
+  interface "MovieRepository\n«findAllByOrderByTitleAsc»" as MovieRepo
+  interface "MovieVotingSessionRepository\n«findByScreening_Id, …»" as SessionRepo
+  interface "MovieProposalRepository\n«findByVotingSession_IdOrderByPositionAsc»" as ProposalRepo
+  interface "MovieVoteRepository\n«countByMovieProposal_Id, …»" as VoteRepo
+  interface "AdminRepository\n«findByEmailIgnoreCase»" as AdminRepo
+}
+
+package "JPA entities «dk.via.cinema.entity»" as Entities {
+  class "ScreeningEntity\n«screenings»" as Screening
+  class "ReservationEntity\n«reservations»" as Reservation
+  class "MovieEntity\n«movies»" as Movie
+  class "MovieVotingSessionEntity\n«movie_voting_sessions»" as VotingSession
+  class "MovieProposalEntity\n«movie_proposals»" as Proposal
+  class "MovieVoteEntity\n«movie_votes»" as Vote
+  class "AdminEntity\n«administrators»" as Admin
+}
+
+class "CinemaApplication\n«Spring Boot startup»\n@EntityScan, @EnableJpaRepositories" as Startup
+class "Flyway\n«schema migration»\nenabled = true\nlocations = classpath:db/migration\nschemas = public" as Flyway
+class "Hibernate schema validation\n«ddl-auto = validate»" as Validate
+class "AdminBootstrap\n«ApplicationRunner»" as Bootstrap
+
+class "Screenings & catalogue\nV1__create_screenings_table.sql\nV2__seed_screenings.sql\nV8__create_movie_catalogue_and_link_proposals.sql" as MigScreenings
+class "Reservations\nV3__create_reservations_table.sql\nV4__add_student_details_to_reservations.sql" as MigReservations
+class "Voting\nV5__create_movie_voting_tables.sql\nV6__create_movie_votes_table.sql\nV7__allow_independent_voting_sessions_per_screening.sql\nV10__add_voting_deadline_and_proposal_status.sql" as MigVoting
+class "Administrators\nV9__create_administrators_table.sql" as MigAdmins
+
+class "cinema_booking\n«PostgreSQL, localhost:5432»\n«tables + flyway_schema_history»" as Database
+
+Startup --> Flyway : 1. migrate on startup
+Flyway --> MigScreenings : applies pending files
+MigScreenings --> MigReservations : then
+MigReservations --> MigVoting : then
+MigVoting --> MigAdmins : then
+MigAdmins --> Database : creates the schema
+
+Startup --> Validate : 2. validates the entity mapping
+Startup --> Repositories : 3. creates repository beans
+Startup --> Bootstrap : runs after startup
+Bootstrap --> AdminRepo : creates the first administrator
+
+ScreeningRepo --> Screening : manages
+ReservationRepo --> Reservation : manages
+MovieRepo --> Movie : manages
+SessionRepo --> VotingSession : manages
+ProposalRepo --> Proposal : manages
+VoteRepo --> Vote : manages
+AdminRepo --> Admin : manages
+
+Entities ..> Database : JPA reads and writes
+Validate ..> Database : checks the migrated schema
+
+note right of Repositories
+  No SQL for ordinary CRUD: JpaRepository supplies
+  save, findById, findAll and delete. The derived
+  method names and the single @Query in
+  ReservationRepository cover the special reads.
+end note
+
+note bottom of MigAdmins
+  Each file runs once and Flyway records it in
+  flyway_schema_history. ddl-auto = validate means
+  Hibernate never creates or changes a table.
+end note
+
+@enduml

@@ -1,0 +1,144 @@
+@startuml code-database-entity-model
+' Cinema Booking PoC - C4 Level 4 (code) diagram for Tier 3 (data layer).
+' Shows the JPA entities, their tables, keys and foreign keys and the constraints
+' the Flyway migrations create. Real types only:
+' CinemaApplication/.../entity/, .../resources/db/migration/ and
+' .../resources/application.properties.
+' The persistence model is expanded further in code-repositories-and-migrations.puml.
+
+title CinemaBookingPoC — Code Diagram: Database Persistence & Entity Model
+
+hide stereotype
+hide circle
+hide empty members
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam dpi 120
+skinparam ArrowColor #000000
+skinparam ArrowFontColor #000000
+skinparam ArrowFontSize 11
+skinparam classAttributeIconSize 0
+skinparam noteBackgroundColor #FFFFFF
+skinparam noteBorderColor #000000
+skinparam noteFontColor #000000
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+  HeaderBackgroundColor #FFFFFF
+  StereotypeFontColor #000000
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+}
+skinparam nodesep 25
+skinparam ranksep 45
+
+package "JPA entity model\n«dk.via.cinema.entity, mapped by Hibernate»" as EntityModel {
+
+  class "MovieEntity\n«table movies»" as Movie {
+    id : Long «PK»
+    title : String «UNIQUE»
+  }
+
+  class "ScreeningEntity\n«table screenings»" as Screening {
+    id : Long «PK»
+    movieTitle : String «legacy column»
+    startTime : LocalDateTime
+    room : String
+  }
+
+  class "ReservationEntity\n«table reservations»" as Reservation {
+    id : Long «PK»
+    seatNumber : String
+    firstName : String
+    lastName : String
+    studentEmail : String
+  }
+
+  class "MovieVotingSessionEntity\n«table movie_voting_sessions»" as VotingSession {
+    id : Long «PK»
+    status : String
+    votingDeadline : LocalDateTime
+  }
+
+  class "MovieProposalEntity\n«table movie_proposals»" as Proposal {
+    id : Long «PK»
+    description : String
+    position : int
+    status : String
+  }
+
+  class "MovieVoteEntity\n«table movie_votes»" as Vote {
+    id : Long «PK»
+    studentEmail : String
+  }
+
+  class "AdminEntity\n«table administrators»" as Admin {
+    id : Long «PK»
+    email : String «UNIQUE»
+    passwordHash : String
+    role : String
+  }
+}
+
+class "Spring Data JPA / Hibernate\n«persistence provider»\nddl-auto = validate\nopen-in-view = false\nschema public" as Jpa
+
+class "cinema_booking\n«PostgreSQL, localhost:5432»\n«JDBC over Spring Data JPA»" as Database
+
+Jpa --> EntityModel : maps every entity\nto its table
+EntityModel ..> Database : SQL reads and writes\nover JDBC
+
+Reservation --> Screening : screening_id\n«FK, NOT NULL»
+Screening --> Movie : movie_id\n«FK, nullable for legacy rows»
+VotingSession --> Screening : screening_id\n«FK, UNIQUE, NOT NULL»
+Proposal --> VotingSession : voting_session_id\n«FK, NOT NULL»
+Proposal --> Movie : movie_id\n«FK, NOT NULL»
+Vote --> VotingSession : voting_session_id\n«FK, NOT NULL»
+Vote --> Proposal : movie_proposal_id\n«FK, NOT NULL»
+
+note bottom of Reservation
+  UNIQUE (screening_id, seat_number)
+  UNIQUE (screening_id, student_email)
+  One seat and one e-mail per screening.
+  student_email is stored trimmed and lower case.
+end note
+
+note bottom of VotingSession
+  UNIQUE (screening_id): one session per screening.
+  CHECK status IN ('OPEN', 'CLOSED').
+  voting_deadline = start_time - 24 hours.
+end note
+
+note bottom of Proposal
+  UNIQUE (voting_session_id, proposal_position)
+  UNIQUE (voting_session_id, movie_id)
+  CHECK proposal_position >= 1
+  CHECK status IN ('OPEN', 'REMOVED')
+end note
+
+note bottom of Vote
+  UNIQUE (voting_session_id, student_email)
+  One vote per student per session; a vote is final.
+end note
+
+note bottom of Admin
+  CHECK role IN ('ADMIN').
+  password_hash holds a BCrypt hash, never a password.
+  No administrator is seeded by a migration.
+end note
+
+note bottom of Database
+  The Java application is the only writer. Hibernate validates
+  the migrated schema at startup, so an entity and its table
+  must match exactly (VARCHAR(255), TIMESTAMP(6)).
+end note
+
+@enduml
