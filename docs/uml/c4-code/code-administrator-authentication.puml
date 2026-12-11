@@ -1,0 +1,112 @@
+@startuml code-administrator-authentication
+' Cinema Booking PoC - C4 Level 4 (code) diagram.
+' Expands the components AuthController, AdminAuthenticationGrpcService,
+' JwtTokenService and the JWT bearer authentication middleware of
+' docs/uml/c3-component/component-diagram.puml.
+' Real types only: CinemaApi/Controllers/AuthController.cs,
+' CinemaApi/Services, CinemaApi/Validation, CinemaApi/DTOs,
+' CinemaApi/Options/JwtOptions.cs, CinemaApi/Helpers/AdminRoles.cs,
+' CinemaApi/Program.cs and CinemaApplication/.../service/AdminAuthenticationGrpcService.java.
+
+title CinemaBookingPoC — Code Diagram: Administrator Authentication
+
+hide stereotype
+hide circle
+hide empty members
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam dpi 120
+skinparam ArrowColor #000000
+skinparam ArrowFontColor #000000
+skinparam ArrowFontSize 11
+skinparam classAttributeIconSize 0
+skinparam noteBackgroundColor #FFFFFF
+skinparam noteBorderColor #000000
+skinparam noteFontColor #000000
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+  HeaderBackgroundColor #FFFFFF
+  StereotypeFontColor #000000
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+}
+skinparam nodesep 25
+skinparam ranksep 45
+
+package "Administrator Authentication\n«C4 component in the C# REST API»" as AuthComponent {
+
+  class "AuthController" as AuthController <<controller>> {
+    + Login(request)
+  }
+
+  class "AdminLoginRequestDto" as LoginDto <<record>> {
+    Email : string
+    Password : string
+  }
+
+  class "AdminLoginRequestValidator" as LoginValidator <<static>> {
+    + Validate(request) : errors
+  }
+
+  interface "IAdminAuthenticationService" as IAuthService <<interface>> {
+    + AuthenticateAsync(...)
+  }
+
+  class "AdminAuthenticationGrpcService" as AuthGrpc {
+    - client : AdminAuthenticationServiceClient
+  }
+
+  interface "IJwtTokenService" as ITokenService <<interface>> {
+    + Issue(adminId, email, role) : IssuedToken
+  }
+
+  class "JwtTokenService" as JwtTokenService {
+    + Issue(adminId, email, role) : IssuedToken
+    + CreateValidationParameters(options)$ : TokenValidationParameters
+  }
+
+  class "JwtOptions" as JwtOptions {
+    Issuer : string
+    Audience : string
+    SigningKey : string
+    ExpiryMinutes : int
+  }
+
+  class "JWT bearer authentication" as JwtBearer <<middleware>> {
+    + AddJwtBearer(options)
+  }
+}
+
+class "AdminAuthenticationGrpcService\n«Java gRPC endpoint»\ndelegates to AdminAuthenticationService" as JavaEndpoint
+
+AuthController ..> LoginDto : binds
+AuthController --> LoginValidator : validates
+AuthController --> IAuthService : AuthenticateAsync
+AuthController --> ITokenService : Issue token
+IAuthService <|.. AuthGrpc : implements
+ITokenService <|.. JwtTokenService : implements
+JwtTokenService --> JwtOptions : reads issuer,\naudience, key
+JwtBearer --> JwtTokenService : CreateValidationParameters(options)
+AuthGrpc --> JavaEndpoint : Authenticate — gRPC, 10 s deadline
+
+note bottom of AuthController
+  Answers 401 for an unknown email and for a wrong password.
+  Only the ADMIN role from AdminRoles is accepted.
+end note
+
+note bottom of JwtBearer
+  The validated role claim feeds
+  [Authorize(Roles = AdminRoles.Admin)].
+end note
+
+@enduml

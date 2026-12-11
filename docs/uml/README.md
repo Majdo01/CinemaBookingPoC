@@ -1,19 +1,58 @@
 # UML – Cinema Booking System
 
-Two diagrams, both drawn from the code that exists in this repository:
+Nine diagrams, all drawn from the code that exists in this repository. Each
+diagram type has its own folder:
+
+```text
+docs/uml/
+├── README.md
+├── c1-system-context/
+├── c2-container/
+├── c3-component/
+├── c4-code/
+├── architecture/
+├── class-diagrams/
+└── sequence-diagrams/
+```
+
+| Folder | Contents |
+| --- | --- |
+| `c1-system-context/` | C4 System Context diagram |
+| `c2-container/` | C4 Container diagram |
+| `c3-component/` | C4 Component diagram of the C# REST API |
+| `c4-code/` | Four C4 Code diagrams |
+| `architecture/` | Uploaded three-tier architecture image and its corrected version |
+| `class-diagrams/` | Consolidated UML class diagram |
+| `sequence-diagrams/` | UML sequence diagrams |
+
+Every folder holds the `.puml` source and its `.svg` and `.png` exports. The
+file names did not change when the folders were introduced.
 
 | File | What it is |
 | --- | --- |
-| `class-diagram.puml` / `.svg` / `.png` | One consolidated UML class diagram of the whole system |
-| `create-screening-sequence.puml` / `.svg` / `.png` | Create Screening sequence diagram, including the administrator guard and the backend screening rules |
+| `c1-system-context/system-context-diagram.puml` / `.svg` / `.png` | C4 System Context diagram: the two user roles and the system |
+| `c2-container/container-diagram.puml` / `.svg` / `.png` | C4 Container diagram: Blazor, C# API, Java application, PostgreSQL |
+| `c3-component/component-diagram.puml` / `.svg` / `.png` | C4 Component diagram of the C# REST API |
+| `c4-code/code-movie-proposal-management.puml` / `.svg` / `.png` | C4 Code diagram: movie proposal management |
+| `c4-code/code-voting-management.puml` / `.svg` / `.png` | C4 Code diagram: voting management |
+| `c4-code/code-reservation-management.puml` / `.svg` / `.png` | C4 Code diagram: reservation management |
+| `c4-code/code-administrator-authentication.puml` / `.svg` / `.png` | C4 Code diagram: administrator authentication |
+| `class-diagrams/class-diagram.puml` / `.svg` / `.png` | One consolidated UML class diagram of the whole system |
+| `sequence-diagrams/create-screening-sequence.puml` / `.svg` / `.png` | Create Screening sequence diagram, including the administrator guard and the backend screening rules |
 
 Regenerate the exports after editing a source (PlantUML 1.2025.4 was used;
-quarterly releases of `plantuml.jar` from github.com/plantuml/plantuml work):
+quarterly releases of `plantuml.jar` from github.com/plantuml/plantuml work).
+Run the commands from `docs/uml/`; the paths are relative to that folder:
 
 ```bash
-java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tsvg class-diagram.puml create-screening-sequence.puml
-java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tpng class-diagram.puml create-screening-sequence.puml
+cd docs/uml
+java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tsvg c1-system-context/system-context-diagram.puml c2-container/container-diagram.puml c3-component/component-diagram.puml c4-code/code-movie-proposal-management.puml c4-code/code-voting-management.puml c4-code/code-reservation-management.puml c4-code/code-administrator-authentication.puml class-diagrams/class-diagram.puml sequence-diagrams/create-screening-sequence.puml
+java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tpng c1-system-context/system-context-diagram.puml c2-container/container-diagram.puml c3-component/component-diagram.puml c4-code/code-movie-proposal-management.puml c4-code/code-voting-management.puml c4-code/code-reservation-management.puml c4-code/code-administrator-authentication.puml class-diagrams/class-diagram.puml sequence-diagrams/create-screening-sequence.puml
 ```
+
+PlantUML writes each export next to its `.puml` file, so the folder layout stays
+the same. Each `.puml` file is standalone and uses no includes, so it can also be
+rendered from any other directory when its path is given.
 
 The class diagram selects the ELK layout engine (`!pragma layout elk`, bundled
 with PlantUML 1.2025.4) so the three layers stack vertically instead of drifting
@@ -21,9 +60,200 @@ side by side. Everything else — black-and-white palette, Arial, rectangular
 packages, `«»` stereotypes, multiplicities on every association — is the same
 notation the diagram used before.
 
+# C4 diagrams
+
+The C4 diagrams use the official C4 levels (system context, container, component,
+code) with the same simple black-and-white style as the UML diagrams: white
+rectangles, black borders, short labels. Each C4 box names its level and its real
+technology.
+
+## System Context
+
+`c1-system-context/system-context-diagram` shows the software system as one box
+and the people who use it:
+
+| Element | What it is |
+| --- | --- |
+| Student | Anonymous user. Browses screenings, reserves or cancels a seat, and votes for a movie proposal. No account and no login. |
+| Administrator | User with an account in the `administrators` table. Signs in, manages screenings, publishes and closes voting sessions, removes proposals, and views reservations. |
+| CinemaBookingPoC | The software system: the Blazor web application, the C# REST API, the Java application and its PostgreSQL database. |
+
+There is no external software system. The project has no payment, e-mail,
+identity provider or other third-party service, so the diagram has no external
+system box. This is checked against the source: the only outbound connections
+are from the Blazor client to the C# API, from the C# API to the Java gRPC server,
+and from the Java application to PostgreSQL.
+
+## Container
+
+`c2-container/container-diagram` shows the four runnable containers and the real
+protocol on each connection:
+
+| Container | Technology | Responsibility |
+| --- | --- | --- |
+| Blazor Client | ASP.NET Core Blazor Server, .NET 10, `http://localhost:5101` | Renders the student and administrator pages, keeps the administrator token in server memory for the browser tab, and calls the C# REST API. |
+| C# REST API | ASP.NET Core Web API, .NET 10, `http://localhost:5287` | Exposes the REST routes, validates requests, checks the ADMIN role on administrator routes, and forwards every call to the Java application over gRPC. |
+| Java Application | Spring Boot 4 with Java 25 and gRPC, `localhost:9090` | Implements the gRPC services and the business rules for screenings, reservations, movie proposals and votes. Flyway owns the database schema. |
+| PostgreSQL | Database, `localhost:5432`, database `cinema_booking` | Stores screenings, movies, reservations, voting sessions, proposals, votes and administrators. |
+
+Communication shown in the diagram:
+
+| From → To | Protocol |
+| --- | --- |
+| Student, Administrator → Blazor Client | HTTP(S) in the browser |
+| Blazor Client → C# REST API | REST / JSON over HTTP; a bearer token is added on administrator calls by `AdminApiClient` |
+| C# REST API → Java Application | gRPC over HTTP/2 on port 9090, with a 10 s deadline on every call |
+| Java Application → PostgreSQL | JDBC through Spring Data JPA on port 5432 |
+
+The Blazor client and the C# API never open a database connection. Only the Java
+application reads and writes PostgreSQL, which is why the diagram has one arrow
+into the database.
+
+## Component (C# REST API)
+
+`c3-component/component-diagram` zooms into the C# REST API, because that
+container holds the
+routing, the authentication and the gRPC fan-out, and the split is not visible in
+the container diagram. It shows real types only:
+
+| Component | Source |
+| --- | --- |
+| `ScreeningsController`, `ReservationsController`, `AdminReservationsController`, `MoviesController`, `VotingSessionsController`, `MovieVotesController`, `MovieProposalsController`, `AuthController` | `CinemaApi/Controllers/` |
+| `ScreeningGrpcService`, `ReservationGrpcService`, `MovieCatalogueGrpcService`, `MovieProposalGrpcService`, `MovieVoteGrpcService`, `VotingResultsGrpcService`, `AdminAuthenticationGrpcService` | `CinemaApi/Services/`; each box names the service interface it implements |
+| `JwtTokenService` | `CinemaApi/Services/JwtTokenService.cs`; signs the login token and supplies the validation parameters |
+| JWT bearer authentication | The `AddJwtBearer` middleware configured in `CinemaApi/Program.cs`, followed by the `[Authorize(Roles = "ADMIN")]` attributes |
+
+Request validators (`CreateScreeningRequestValidator` and the other classes in
+`CinemaApi/Validation`), `GrpcErrorHandler` and the DTOs are left out to keep the
+diagram readable. They are listed in the class diagram section below.
+
+## Code (Level 4)
+
+The four code diagrams zoom into one component of the component diagram each.
+They show only the classes and interfaces that are needed to understand that
+component, and they keep the parent component's name in the diagram title. The
+Java gRPC endpoints are drawn as outer boxes because the C# components call
+them; their internal classes are not part of these diagrams.
+
+### Movie Proposal Management
+
+`c4-code/code-movie-proposal-management` expands the `VotingSessionsController`,
+`MovieProposalsController`, `IMovieProposalService` and
+`MovieProposalGrpcService` boxes of the component diagram. It covers publishing
+a voting session with three proposals, closing a session and removing one
+proposal, all of them administrator operations.
+
+| Element | Source | Responsibility |
+| --- | --- | --- |
+| `VotingSessionsController` | `CinemaApi/Controllers/VotingSessionsController.cs` | `POST api/voting-sessions` and `POST api/voting-sessions/{id}/close`; ADMIN role |
+| `MovieProposalsController` | `CinemaApi/Controllers/MovieProposalsController.cs` | `DELETE api/movie-proposals/{id}`; ADMIN role |
+| `CreateVotingSessionRequestDto`, `CreateMovieProposalDto` | `CinemaApi/DTOs/` | Request body: screening id and the three proposals |
+| `CreateVotingSessionRequestValidator` | `CinemaApi/Validation/` | Requires exactly three proposals with different movies and a description of at most 255 characters |
+| `IMovieProposalService` | `CinemaApi/Services/IMovieProposalService.cs` | Contract for create, close and remove |
+| `MovieProposalGrpcService` | `CinemaApi/Services/MovieProposalGrpcService.cs` | Wraps the generated `MovieProposalServiceClient` with a 10 s deadline |
+| `MovieProposalGrpcService` (Java) | `CinemaApplication/.../service/MovieProposalGrpcService.java` | gRPC endpoint; delegates to `MovieProposalService` |
+
+### Voting Management
+
+`c4-code/code-voting-management` expands the `VotingSessionsController` vote
+route,
+the `MovieVotesController`, `IMovieVoteService`, `MovieVoteGrpcService`,
+`IVotingResultsService` and `VotingResultsGrpcService` boxes of the component
+diagram. The `VotingSessionsController` box appears in this diagram and in the
+proposal diagram because the controller owns the proposal routes and the vote
+route.
+
+| Element | Source | Responsibility |
+| --- | --- | --- |
+| `VotingSessionsController` | `CinemaApi/Controllers/VotingSessionsController.cs` | `POST api/voting-sessions/{id}/votes`; checks that the proposal belongs to the session |
+| `MovieVotesController` | `CinemaApi/Controllers/MovieVotesController.cs` | Legacy routes `api/movie-votes/proposals`, `POST api/movie-votes` and `GET api/voting-sessions/{id}/results` |
+| `SubmitVoteRequestDto` | `CinemaApi/DTOs/SubmitVoteRequestDto.cs` | Request body: proposal id and student e-mail |
+| `SubmitVoteRequestValidator` | `CinemaApi/Validation/SubmitVoteRequestValidator.cs` | Proposal id greater than zero, e-mail present, valid and at most 255 characters |
+| `IMovieVoteService` | `CinemaApi/Services/IMovieVoteService.cs` | Contract for open proposals, vote and results |
+| `MovieVoteGrpcService` | `CinemaApi/Services/MovieVoteGrpcService.cs` | Wraps `MovieVoteServiceClient`, 10 s deadline |
+| `IVotingResultsService` | `CinemaApi/Services/IVotingResultsService.cs` | Contract for all voting sessions with their vote counts |
+| `VotingResultsGrpcService` | `CinemaApi/Services/VotingResultsGrpcService.cs` | Wraps `VotingResultsServiceClient`, 10 s deadline |
+| `MovieVoteGrpcService`, `VotingResultsGrpcService` (Java) | `CinemaApplication/.../service/` | gRPC endpoints; delegate to `MovieVoteService` and `VotingResultsService` |
+
+### Reservation Management
+
+`c4-code/code-reservation-management` expands the `ReservationsController`,
+`AdminReservationsController`, `IReservationService` and
+`ReservationGrpcService` boxes of the component diagram. It covers the public
+seat map, the student's own reservations, the administrator read model and the
+two reservation rules that the Java service enforces.
+
+| Element | Source | Responsibility |
+| --- | --- | --- |
+| `ReservationsController` | `CinemaApi/Controllers/ReservationsController.cs` | `GET` and `POST api/screenings/{id}/reservations`, `GET api/reservations/{email}`, `DELETE api/reservations/{id}?email=…` |
+| `AdminReservationsController` | `CinemaApi/Controllers/AdminReservationsController.cs` | `GET api/admin/screenings/{id}/reservations` with student details; ADMIN role |
+| `CreateReservationRequestDto` | `CinemaApi/DTOs/CreateReservationRequestDto.cs` | Name, e-mail and seat number |
+| `CreateReservationRequestValidator` | `CinemaApi/Validation/CreateReservationRequestValidator.cs` | Required fields, e-mail format, 255-character limits |
+| `IReservationService` | `CinemaApi/Services/IReservationService.cs` | Contract for create, seats, by e-mail and cancel |
+| `ReservationGrpcService` | `CinemaApi/Services/ReservationGrpcService.cs` | Wraps `ScreeningServiceClient`, 10 s deadline |
+| `ScreeningGrpcService` (Java) | `CinemaApplication/.../service/ScreeningGrpcService.java` | gRPC endpoint for the reservation RPCs |
+| `ReservationService` (Java) | `CinemaApplication/.../service/ReservationService.java` | Domain rules: free seat, one seat per student, screening not started |
+
+### Administrator Authentication
+
+`c4-code/code-administrator-authentication` expands the `AuthController`,
+`AdminAuthenticationGrpcService`, `JwtTokenService` and JWT bearer
+authentication boxes of the component diagram. It shows the credential check
+and the token that the rest of the API validates.
+
+| Element | Source | Responsibility |
+| --- | --- | --- |
+| `AuthController` | `CinemaApi/Controllers/AuthController.cs` | `POST api/auth/login`; answers 401 for a bad e-mail and for a bad password |
+| `AdminLoginRequestDto` | `CinemaApi/DTOs/AdminLoginRequestDto.cs` | E-mail and password |
+| `AdminLoginRequestValidator` | `CinemaApi/Validation/AdminLoginRequestValidator.cs` | E-mail and password present, length limits |
+| `IAdminAuthenticationService` | `CinemaApi/Services/IAdminAuthenticationService.cs` | Contract for the credential check |
+| `AdminAuthenticationGrpcService` | `CinemaApi/Services/AdminAuthenticationGrpcService.cs` | Wraps `AdminAuthenticationServiceClient`, 10 s deadline |
+| `IJwtTokenService` | `CinemaApi/Services/IJwtTokenService.cs` | Issues `IssuedToken` (`Token`, `ExpiresAt`) |
+| `JwtTokenService` | `CinemaApi/Services/JwtTokenService.cs` | Signs the HS256 token and supplies `CreateValidationParameters` |
+| `JwtOptions` | `CinemaApi/Options/JwtOptions.cs` | Issuer, audience, signing key and expiry, bound from the `Jwt` section |
+| JWT bearer authentication | `CinemaApi/Program.cs` (`AddJwtBearer`) | Validates the token on every administrator route; the role claim feeds `AdminRoles.Admin` |
+| `AdminAuthenticationGrpcService` (Java) | `CinemaApplication/.../service/AdminAuthenticationGrpcService.java` | gRPC endpoint; delegates to `AdminAuthenticationService` and `AdminRepository` |
+
+# Architecture diagrams
+
+`architecture/` keeps the uploaded three-tier overview separate from the C4 and
+UML diagrams. The original image is kept unchanged, and a corrected version
+with a PlantUML source is added next to it.
+
+| File | What it is |
+| --- | --- |
+| `architecture/architecture.png` | Original uploaded image. Not changed. |
+| `architecture/architecture-corrected.puml` / `.svg` / `.png` | Corrected version of the same three-tier view. `architecture-corrected.puml` is the editable source. |
+
+The corrected diagram shows the same three tiers as the original:
+
+| Tier | Contents |
+| --- | --- |
+| Tier 1 | `CinemaClient` (Blazor Server, `:5101`): `Home.razor`, `ScreeningDto`, `AdminSession` / `AdminApiClient` |
+| Tier 2 | `CinemaApi` (ASP.NET Core, `:5287`): REST controllers, JWT bearer authentication for the ADMIN routes, gRPC clients with a 10 s deadline |
+| Tier 3 | `cinema-application` (Spring Boot, `:9090`): gRPC server, Spring Data JPA and Flyway; PostgreSQL (`:5432`) with the `cinema_booking` database and its tables |
+
+Connections: HTTP / REST + JSON from the client to the API, with a bearer JWT
+on the administrator routes; gRPC from the API to the Java application; JDBC /
+JPA from the Java application to PostgreSQL.
+
+## Corrections in `architecture-corrected`
+
+| Element | Original image | Corrected diagram | Evidence in the source |
+| --- | --- | --- | --- |
+| REST layer | Labelled `Minimal API` | Labelled `REST controllers` | `CinemaApi/Program.cs` calls `AddControllers()` and `MapControllers()`; the eight business controllers are in `CinemaApi/Controllers/`. The only minimal endpoint is the `GET /` health string. |
+| Authentication | Not shown | `JWT bearer authentication (ADMIN routes)` in Tier 2 and `bearer JWT on administrator routes` on the HTTP arrow | `CinemaApi/Program.cs` calls `AddJwtBearer`; `AuthController` issues the token and the administrator routes use `[Authorize(Roles = AdminRoles.Admin)]` |
+| Client details | `Home.razor`, `ScreeningDto` | The same two items plus `AdminSession` / `AdminApiClient` | `CinemaClient/Services/AdminSession.cs`, `CinemaClient/Services/AdminApiClient.cs`; the token stays in server memory |
+| Ports | Not shown | `:5101`, `:5287`, `:9090`, `:5432` | `CinemaClient/Program.cs`, `CinemaApi/Program.cs`, `application.properties` |
+| Persistence | `Spring Boot`, `gRPC server`, `JDBC / JPA`, `cinema_booking`, `screenings` | Adds `Spring Data JPA / Flyway` and the full table list | `application.properties` enables Flyway; the repositories and entities are in `dk/via/cinema/repository/` and `dk/via/cinema/entity/` |
+
+The three-tier layout, the tier colours and the direction of the arrows are the
+same as in the original image. Every element that was added is present in the
+source code; no component, connection or technology is invented.
+
 # Class diagram
 
-One presentation-level diagram with 91 application types in three packages:
+`class-diagrams/class-diagram` is one presentation-level diagram with 91 application types in three packages:
 Blazor Client (17 classes + 15 view models), C# Web API (32) and Java Backend
 (27). The layout is layered: client pages at the top, then the controllers,
 service contracts, gRPC clients and DTOs of the API, then the Java gRPC
@@ -229,7 +459,7 @@ The diagram is meant for a presentation, so it shows the structure only:
 
 # Sequence diagram – Create Screening
 
-A black-and-white sequence diagram of the first user story. It shows the
+`sequence-diagrams/create-screening-sequence` is a black-and-white sequence diagram of the first user story. It shows the
 `RequireAdmin` check, the ADMIN role check in the API, and the two backend rules
 that reject a start time in the past and a slot that is already booked. The
 rejections are drawn as alternatives with the gRPC status and the HTTP status

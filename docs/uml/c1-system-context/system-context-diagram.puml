@@ -1,0 +1,44 @@
+@startuml system-context-diagram
+' Cinema Booking PoC - C4 System Context diagram.
+' Only the two real user roles and the software system are shown. The project
+' has no external software system (no payment, e-mail or identity provider),
+' so the diagram has no external system box.
+'
+' Render with PlantUML 1.2025.4:
+'   java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tsvg system-context-diagram.puml
+'   java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tpng system-context-diagram.puml
+
+title CinemaBookingPoC — System Context
+
+hide stereotype
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam dpi 120
+skinparam ArrowColor #000000
+skinparam ArrowFontColor #000000
+skinparam ArrowFontSize 11
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+}
+skinparam actor {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+}
+skinparam nodesep 40
+skinparam ranksep 60
+
+actor "Student" as Student
+actor "Administrator" as Administrator
+
+rectangle "CinemaBookingPoC\n[Software System]\n\nBlazor web application for booking cinema seats,\nvoting for movie proposals and managing screenings." as System
+
+Student --> System : browse screenings\nreserve and cancel a seat\nvote for a movie proposal
+Administrator --> System : sign in\ncreate, edit and cancel screenings\npublish and close voting sessions\nremove proposals\nview reservations
+
+@enduml

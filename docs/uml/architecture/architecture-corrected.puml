@@ -1,0 +1,56 @@
+@startuml architecture-corrected
+' Corrected version of architecture.png.
+' The original showed "Minimal API" in Tier 2 and no authentication.
+' CinemaApi/Program.cs registers AddControllers() and MapControllers(), so the
+' API is a controller-based ASP.NET Core Web API, and the JWT bearer handler is
+' configured there and guards the administrator routes.
+' Ports come from CinemaApi/Program.cs, CinemaClient/Program.cs and
+' CinemaApplication/.../application.properties.
+
+title CinemaBookingPoC — Architecture (three tiers)
+
+hide stereotype
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam dpi 120
+skinparam ArrowColor #000000
+skinparam ArrowFontColor #000000
+skinparam ArrowFontSize 11
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+}
+skinparam nodesep 30
+skinparam ranksep 55
+
+left to right direction
+
+package "Tier 1" as Tier1 #B4B4F0 {
+  rectangle "**CinemaClient (Blazor Server)**\n:5101\n\nHome.razor\nScreeningDto\nAdminSession / AdminApiClient\nbearer token holder" as Client
+}
+
+package "Tier 2" as Tier2 #F8B0B0 {
+  rectangle "**CinemaApi (ASP.NET Core)**\n:5287\n\nREST controllers\nJWT bearer authentication\n(ADMIN routes)\ngRPC clients, 10 s deadline" as Api
+}
+
+package "Tier 3" as Tier3 #B8F0B8 {
+  rectangle "**cinema-application (Spring Boot)**\n:9090\n\ngRPC server\nSpring Data JPA / Flyway" as Java
+  rectangle "**PostgreSQL**\n:5432\n\ncinema_booking\nscreenings, reservations,\nvoting sessions, proposals,\nvotes, administrators" as Db #F5C060
+}
+
+Tier1 --> Tier2 : HTTP / REST + JSON\nbearer JWT on administrator routes
+Tier2 --> Tier3 : gRPC :9090
+Java --> Db : JDBC / JPA
+
+@enduml

@@ -1,0 +1,105 @@
+@startuml component-diagram
+' Cinema Booking PoC - C4 Component diagram of the C# REST API (CinemaApi).
+' Every box is a real type or the real ASP.NET Core authentication middleware
+' configured in CinemaApi/Program.cs. Request validators and GrpcErrorHandler
+' are left out to keep the diagram readable; docs/uml/README.md lists them.
+'
+' Render with PlantUML 1.2025.4:
+'   java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tsvg component-diagram.puml
+'   java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tpng component-diagram.puml
+
+title CinemaBookingPoC — Component Diagram: C# REST API
+
+left to right direction
+
+hide stereotype
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam dpi 120
+skinparam ArrowColor #000000
+skinparam ArrowFontColor #000000
+skinparam ArrowFontSize 11
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+}
+skinparam database {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+}
+skinparam actor {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+}
+skinparam nodesep 25
+skinparam ranksep 40
+
+actor "Student" as Student
+actor "Administrator" as Administrator
+
+rectangle "Java Application\n[Container: Spring Boot gRPC]\nlocalhost:9090" as Java
+database "PostgreSQL\n[Container: Database]" as Db
+
+package "C# REST API «CinemaApi»" as Api {
+
+  package "Controllers" as Controllers {
+    rectangle "ScreeningsController" as Screenings
+    rectangle "ReservationsController" as Reservations
+    rectangle "AdminReservationsController" as AdminReservations
+    rectangle "MoviesController" as Movies
+    rectangle "VotingSessionsController" as VotingSessions
+    rectangle "MovieVotesController\n«legacy routes»" as MovieVotes
+    rectangle "MovieProposalsController" as MovieProposals
+    rectangle "AuthController" as Auth
+  }
+
+  package "gRPC clients" as GrpcClients {
+    rectangle "ScreeningGrpcService\n«implements IScreeningService»" as ScreeningGrpc
+    rectangle "ReservationGrpcService\n«implements IReservationService»" as ReservationGrpc
+    rectangle "MovieCatalogueGrpcService\n«implements IMovieService»" as MovieGrpc
+    rectangle "MovieProposalGrpcService\n«implements IMovieProposalService»" as ProposalGrpc
+    rectangle "MovieVoteGrpcService\n«implements IMovieVoteService»" as VoteGrpc
+    rectangle "VotingResultsGrpcService\n«implements IVotingResultsService»" as ResultsGrpc
+    rectangle "AdminAuthenticationGrpcService\n«implements IAdminAuthenticationService»" as AdminAuthGrpc
+  }
+
+  rectangle "JwtTokenService\n[JWT issuer and validator]" as JwtTokenService
+  rectangle "JWT bearer authentication\n[ASP.NET Core middleware]\nvalidates tokens with JwtTokenService" as JwtBearer
+}
+
+Student --> Controllers : REST / JSON\npublic student routes
+
+Administrator --> Auth : POST api/auth/login
+Administrator --> JwtBearer : bearer token on\nadministrator routes
+
+Auth --> AdminAuthGrpc : Authenticate
+Auth --> JwtTokenService : Issue signed token
+
+JwtBearer ..> Controllers : ADMIN role check\n[Authorize(Roles = "ADMIN")]
+
+Screenings --> ScreeningGrpc
+Reservations --> ReservationGrpc
+AdminReservations --> ReservationGrpc
+Movies --> MovieGrpc
+VotingSessions --> ProposalGrpc
+VotingSessions --> VoteGrpc
+VotingSessions --> ResultsGrpc
+MovieVotes --> VoteGrpc
+MovieProposals --> ProposalGrpc
+
+GrpcClients ..> Java : gRPC, 10 s deadline
+Java --> Db : JDBC / JPA
+
+@enduml

@@ -1,0 +1,107 @@
+@startuml code-voting-management
+' Cinema Booking PoC - C4 Level 4 (code) diagram.
+' Expands the components VotingSessionsController (vote route), MovieVotesController,
+' IMovieVoteService, MovieVoteGrpcService, IVotingResultsService and
+' VotingResultsGrpcService of docs/uml/c3-component/component-diagram.puml.
+' Real types only: CinemaApi/Controllers, CinemaApi/Services, CinemaApi/Validation,
+' CinemaApi/DTOs and CinemaApplication/.../service/MovieVoteGrpcService.java,
+' VotingResultsGrpcService.java.
+
+title CinemaBookingPoC — Code Diagram: Voting Management
+
+hide stereotype
+hide circle
+hide empty members
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam dpi 120
+skinparam ArrowColor #000000
+skinparam ArrowFontColor #000000
+skinparam ArrowFontSize 11
+skinparam classAttributeIconSize 0
+skinparam noteBackgroundColor #FFFFFF
+skinparam noteBorderColor #000000
+skinparam noteFontColor #000000
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+  HeaderBackgroundColor #FFFFFF
+  StereotypeFontColor #000000
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+}
+skinparam nodesep 25
+skinparam ranksep 45
+
+package "Voting Management\n«C4 component in the C# REST API»" as VotingComponent {
+
+  class "VotingSessionsController" as VotingSessions <<controller>> {
+    + GetVotingSessions()
+    + SubmitVote(votingSessionId, request)
+  }
+
+  class "MovieVotesController" as MovieVotes <<controller>> {
+    + GetOpenMovieProposals()
+    + SubmitVote(request)
+    + GetVotingResults(votingSessionId)
+  }
+
+  class "SubmitVoteRequestDto" as VoteDto <<record>> {
+    MovieProposalId : long
+    StudentEmail : string
+  }
+
+  class "SubmitVoteRequestValidator" as VoteValidator <<static>> {
+    + Validate(request) : errors
+  }
+
+  interface "IMovieVoteService" as IVoteService <<interface>> {
+    + SubmitVoteAsync(...)
+    + GetOpenMovieProposalsAsync(...)
+    + GetVotingResultsAsync(...)
+  }
+
+  class "MovieVoteGrpcService" as VoteGrpc {
+    - client : MovieVoteServiceClient
+  }
+
+  interface "IVotingResultsService" as IResultsService <<interface>> {
+    + GetAllVotingResultsAsync(...)
+  }
+
+  class "VotingResultsGrpcService" as ResultsGrpc {
+    - client : VotingResultsServiceClient
+  }
+}
+
+class "MovieVoteGrpcService\n«Java gRPC endpoint»\ndelegates to MovieVoteService" as JavaVoteEndpoint
+class "VotingResultsGrpcService\n«Java gRPC endpoint»\ndelegates to VotingResultsService" as JavaResultsEndpoint
+
+VotingSessions ..> VoteDto : binds
+VotingSessions --> VoteValidator : validates
+VotingSessions --> IVoteService : checks proposal,\nsubmits vote
+VotingSessions --> IResultsService : all sessions\nwith vote counts
+MovieVotes ..> VoteDto : binds
+MovieVotes --> VoteValidator : validates
+MovieVotes --> IVoteService : proposals, vote, results
+IVoteService <|.. VoteGrpc : implements
+IResultsService <|.. ResultsGrpc : implements
+VoteGrpc --> JavaVoteEndpoint : SubmitVote, GetOpenMovieProposals, GetVotingResults\n— gRPC, 10 s deadline
+ResultsGrpc --> JavaResultsEndpoint : GetAllVotingResults — gRPC, 10 s deadline
+
+note bottom of VotingSessions
+  The URL is authoritative: a proposal that belongs
+  to another voting session is rejected with 400.
+  The response body is mapped from VotingResultDto.
+end note
+
+@enduml

@@ -1,0 +1,97 @@
+@startuml code-reservation-management
+' Cinema Booking PoC - C4 Level 4 (code) diagram.
+' Expands the components ReservationsController, AdminReservationsController,
+' IReservationService and ReservationGrpcService of
+' docs/uml/c3-component/component-diagram.puml.
+' Real types only: CinemaApi/Controllers, CinemaApi/Services, CinemaApi/Validation,
+' CinemaApi/DTOs, CinemaApplication/.../service/ScreeningGrpcService.java and
+' ReservationService.java.
+
+title CinemaBookingPoC — Code Diagram: Reservation Management
+
+hide stereotype
+hide circle
+hide empty members
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam dpi 120
+skinparam ArrowColor #000000
+skinparam ArrowFontColor #000000
+skinparam ArrowFontSize 11
+skinparam classAttributeIconSize 0
+skinparam noteBackgroundColor #FFFFFF
+skinparam noteBorderColor #000000
+skinparam noteFontColor #000000
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+  HeaderBackgroundColor #FFFFFF
+  StereotypeFontColor #000000
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+}
+skinparam nodesep 25
+skinparam ranksep 45
+
+package "Reservation Management\n«C4 component in the C# REST API»" as ReservationComponent {
+
+  class "ReservationsController" as Reservations <<controller>> {
+    + GetReservations(screeningId)
+    + CreateReservation(screeningId, request)
+    + GetReservationsByEmail(email)
+    + CancelReservation(reservationId, email)
+  }
+
+  class "AdminReservationsController" as AdminReservations <<controller>> {
+    + GetReservations(screeningId)
+  }
+
+  class "CreateReservationRequestDto" as ReservationDto <<record>> {
+    FirstName : string
+    LastName : string
+    StudentEmail : string
+    SeatNumber : string
+  }
+
+  class "CreateReservationRequestValidator" as ReservationValidator <<static>> {
+    + Validate(request, screeningId) : errors
+  }
+
+  interface "IReservationService" as IReservationService <<interface>> {
+    + CreateReservationAsync(...)
+    + GetReservedSeatsAsync(...)
+    + GetReservationsByEmailAsync(...)
+    + CancelReservationAsync(...)
+  }
+
+  class "ReservationGrpcService" as ReservationGrpc {
+    - client : ScreeningServiceClient
+  }
+}
+
+class "ScreeningGrpcService\n«Java gRPC endpoint»" as JavaScreening
+class "ReservationService\n«Java domain service»" as JavaReservation
+
+Reservations ..> ReservationDto : binds
+Reservations --> ReservationValidator : validates
+Reservations --> IReservationService : seats, create,\nby email, cancel
+AdminReservations --> IReservationService : all reservations\nwith student details
+IReservationService <|.. ReservationGrpc : implements
+ReservationGrpc --> JavaScreening : CreateReservation, GetReservedSeats,\nGetReservationsByEmail, CancelReservation\n— gRPC, 10 s deadline
+JavaScreening --> JavaReservation : delegates
+
+note bottom of AdminReservations
+  Requires the ADMIN role. The public seat map returns
+  id, screening id and seat number only.
+end note
+
+@enduml

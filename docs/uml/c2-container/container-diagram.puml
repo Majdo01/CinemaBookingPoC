@@ -1,0 +1,65 @@
+@startuml container-diagram
+' Cinema Booking PoC - C4 Container diagram.
+' Ports and protocols are the configured defaults in the repository:
+'   CinemaClient  http://localhost:5101
+'   CinemaApi     http://localhost:5287   (Grpc:ServerUrl http://localhost:9090)
+'   CinemaApplication gRPC :9090, Spring Boot HTTP :8080
+'   PostgreSQL    jdbc:postgresql://localhost:5432/cinema_booking
+' Only CinemaApplication opens the database connection; the client and the
+' C# API reach the data through gRPC.
+'
+' Render with PlantUML 1.2025.4:
+'   java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tsvg container-diagram.puml
+'   java -DPLANTUML_LIMIT_SIZE=8192 -jar plantuml.jar -tpng container-diagram.puml
+
+title CinemaBookingPoC — Container Diagram
+
+hide stereotype
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam dpi 120
+skinparam ArrowColor #000000
+skinparam ArrowFontColor #000000
+skinparam ArrowFontSize 11
+skinparam rectangle {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+}
+skinparam database {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+}
+skinparam actor {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+}
+skinparam nodesep 40
+skinparam ranksep 50
+
+actor "Student" as Student
+actor "Administrator" as Administrator
+
+rectangle "Blazor Client\n[Container: ASP.NET Core Blazor Server, .NET 10]\n\nRenders the student and administrator pages.\nKeeps the administrator token in server memory.\nCalls the C# REST API." as Client
+
+rectangle "C# REST API\n[Container: ASP.NET Core Web API, .NET 10]\n\nExposes the REST routes, validates requests,\nchecks the ADMIN role on administrator routes,\nand forwards every call to the Java application." as Api
+
+rectangle "Java Application\n[Container: Spring Boot 4, Java 25, gRPC]\n\nImplements the gRPC services and the business rules\nfor screenings, reservations, movie proposals\nand votes. Owns the database schema (Flyway)." as Java
+
+database "PostgreSQL\n[Container: Database]\n\ncinema_booking" as Db
+
+Student --> Client : HTTP(S) in the browser
+Administrator --> Client : HTTP(S) in the browser
+
+Client --> Api : REST / JSON over HTTP\nlocalhost:5287\nbearer token on administrator calls
+
+Api --> Java : gRPC over HTTP/2\nlocalhost:9090
+
+Java --> Db : JDBC / JPA\nlocalhost:5432
+
+@enduml

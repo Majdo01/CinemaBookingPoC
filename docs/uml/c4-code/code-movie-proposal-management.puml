@@ -1,0 +1,96 @@
+@startuml code-movie-proposal-management
+' Cinema Booking PoC - C4 Level 4 (code) diagram.
+' Expands the components VotingSessionsController (publishing and closing),
+' MovieProposalsController, IMovieProposalService and MovieProposalGrpcService
+' of docs/uml/c3-component/component-diagram.puml.
+' Real types only: CinemaApi/Controllers, CinemaApi/Services, CinemaApi/Validation,
+' CinemaApi/DTOs and CinemaApplication/.../service/MovieProposalGrpcService.java.
+
+title CinemaBookingPoC — Code Diagram: Movie Proposal Management
+
+hide stereotype
+hide circle
+hide empty members
+
+skinparam backgroundColor #FFFFFF
+skinparam shadowing false
+skinparam defaultFontName Arial
+skinparam defaultFontSize 12
+skinparam dpi 120
+skinparam ArrowColor #000000
+skinparam ArrowFontColor #000000
+skinparam ArrowFontSize 11
+skinparam classAttributeIconSize 0
+skinparam noteBackgroundColor #FFFFFF
+skinparam noteBorderColor #000000
+skinparam noteFontColor #000000
+skinparam class {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+  HeaderBackgroundColor #FFFFFF
+  StereotypeFontColor #000000
+}
+skinparam package {
+  BackgroundColor #FFFFFF
+  BorderColor #000000
+  FontColor #000000
+  BorderThickness 1
+}
+skinparam nodesep 25
+skinparam ranksep 45
+
+package "Movie Proposal Management\n«C4 component in the C# REST API»" as ProposalComponent {
+
+  class "VotingSessionsController" as VotingSessions <<controller>> {
+    + CreateVotingSession(request)
+    + CloseVotingSession(votingSessionId)
+  }
+
+  class "MovieProposalsController" as MovieProposals <<controller>> {
+    + RemoveMovieProposal(proposalId)
+  }
+
+  class "CreateVotingSessionRequestDto" as CreateSessionDto <<record>> {
+    ScreeningId : long
+    Proposals : List<CreateMovieProposalDto>
+  }
+
+  class "CreateMovieProposalDto" as ProposalDto <<record>> {
+    MovieId : long
+    Description : string
+  }
+
+  class "CreateVotingSessionRequestValidator" as SessionValidator <<static>> {
+    + Validate(request) : errors
+  }
+
+  interface "IMovieProposalService" as IProposalService <<interface>> {
+    + CreateMovieProposalsAsync(...)
+    + CloseVotingSessionAsync(...)
+    + RemoveMovieProposalAsync(...)
+  }
+
+  class "MovieProposalGrpcService" as ProposalGrpc {
+    - client : MovieProposalServiceClient
+  }
+}
+
+class "MovieProposalGrpcService\n«Java gRPC endpoint»\ndelegates to MovieProposalService" as JavaEndpoint
+
+VotingSessions --> SessionValidator : validates
+VotingSessions ..> CreateSessionDto : binds
+VotingSessions --> IProposalService : create, close
+MovieProposals --> IProposalService : remove
+SessionValidator ..> ProposalDto : checks 3 proposals
+IProposalService <|.. ProposalGrpc : implements
+ProposalGrpc --> JavaEndpoint : CreateMovieProposals, CloseVotingSession,\nRemoveMovieProposal — gRPC, 10 s deadline
+
+note bottom of MovieProposals
+  Both controllers require the ADMIN role
+  ([Authorize(Roles = AdminRoles.Admin)]).
+  A rejected gRPC call is mapped by GrpcErrorHandler.
+end note
+
+@enduml
