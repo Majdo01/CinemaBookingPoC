@@ -388,6 +388,174 @@ class MovieProposalServiceTest {
                         10L, threeProposals()));
     }
 
+    @Test
+    void closeVotingSessionClosesAnOpenSessionAndStoresIt() {
+        MovieVotingSessionEntity session = openSession(7L);
+
+        when(movieVotingSessionRepository.findById(7L))
+                .thenReturn(Optional.of(session));
+        when(movieVotingSessionRepository.save(session))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        MovieVotingSessionEntity closed =
+                movieProposalService.closeVotingSession(7L);
+
+        assertEquals(7L, closed.getId());
+        assertEquals("CLOSED", closed.getStatus());
+        assertEquals("CLOSED", session.getStatus());
+
+        // The same entity is returned by the repository, so the endpoint
+        // answers with the status that was really stored.
+        verify(movieVotingSessionRepository).save(session);
+    }
+
+    @Test
+    void closeVotingSessionRejectsAnInvalidId() {
+        InvalidRequestException exception = assertThrows(
+                InvalidRequestException.class,
+                () -> movieProposalService.closeVotingSession(0L));
+
+        assertEquals("Invalid voting session ID.", exception.getMessage());
+
+        assertThrows(
+                InvalidRequestException.class,
+                () -> movieProposalService.closeVotingSession(-1L));
+
+        assertThrows(
+                InvalidRequestException.class,
+                () -> movieProposalService.closeVotingSession(null));
+
+        verifyNoInteractions(movieVotingSessionRepository);
+    }
+
+    @Test
+    void closeVotingSessionReportsAnUnknownSession() {
+        when(movieVotingSessionRepository.findById(99L))
+                .thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = assertThrows(
+                ResourceNotFoundException.class,
+                () -> movieProposalService.closeVotingSession(99L));
+
+        assertEquals("Voting session does not exist.", exception.getMessage());
+
+        verify(movieVotingSessionRepository, never())
+                .save(any(MovieVotingSessionEntity.class));
+    }
+
+    @Test
+    void closeVotingSessionRejectsASessionThatIsAlreadyClosed() {
+        MovieVotingSessionEntity session = openSession(7L);
+        session.close();
+
+        when(movieVotingSessionRepository.findById(7L))
+                .thenReturn(Optional.of(session));
+
+        ConflictException exception = assertThrows(
+                ConflictException.class,
+                () -> movieProposalService.closeVotingSession(7L));
+
+        assertEquals("Voting session is already closed.",
+                exception.getMessage());
+
+        verify(movieVotingSessionRepository, never())
+                .save(any(MovieVotingSessionEntity.class));
+    }
+
+    @Test
+    void removeMovieProposalMarksTheProposalRemovedAndStoresIt() {
+        MovieProposalEntity proposal = openProposal(42L);
+
+        when(movieProposalRepository.findById(42L))
+                .thenReturn(Optional.of(proposal));
+        when(movieProposalRepository.save(proposal))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        MovieProposalEntity removed =
+                movieProposalService.removeMovieProposal(42L);
+
+        assertEquals(42L, removed.getId());
+        assertEquals("REMOVED", removed.getStatus());
+        assertEquals("REMOVED", proposal.getStatus());
+
+        verify(movieProposalRepository).save(proposal);
+    }
+
+    @Test
+    void removeMovieProposalRejectsAnInvalidId() {
+        InvalidRequestException exception = assertThrows(
+                InvalidRequestException.class,
+                () -> movieProposalService.removeMovieProposal(0L));
+
+        assertEquals("Invalid movie proposal ID.", exception.getMessage());
+
+        assertThrows(
+                InvalidRequestException.class,
+                () -> movieProposalService.removeMovieProposal(-1L));
+
+        assertThrows(
+                InvalidRequestException.class,
+                () -> movieProposalService.removeMovieProposal(null));
+
+        verifyNoInteractions(movieProposalRepository);
+    }
+
+    @Test
+    void removeMovieProposalReportsAnUnknownProposal() {
+        when(movieProposalRepository.findById(99L))
+                .thenReturn(Optional.empty());
+
+        ResourceNotFoundException exception = assertThrows(
+                ResourceNotFoundException.class,
+                () -> movieProposalService.removeMovieProposal(99L));
+
+        assertEquals("Movie proposal does not exist.",
+                exception.getMessage());
+
+        verify(movieProposalRepository, never())
+                .save(any(MovieProposalEntity.class));
+    }
+
+    @Test
+    void removeMovieProposalRejectsAProposalThatIsAlreadyRemoved() {
+        MovieProposalEntity proposal = openProposal(42L);
+        proposal.remove();
+
+        when(movieProposalRepository.findById(42L))
+                .thenReturn(Optional.of(proposal));
+
+        ConflictException exception = assertThrows(
+                ConflictException.class,
+                () -> movieProposalService.removeMovieProposal(42L));
+
+        assertEquals("Movie proposal is already removed.",
+                exception.getMessage());
+
+        verify(movieProposalRepository, never())
+                .save(any(MovieProposalEntity.class));
+    }
+
+    private static MovieVotingSessionEntity openSession(long id) {
+        MovieVotingSessionEntity session = new MovieVotingSessionEntity(
+                screening(10L));
+
+        ReflectionTestUtils.setField(session, "id", id);
+
+        return session;
+    }
+
+    private static MovieProposalEntity openProposal(long id) {
+        MovieProposalEntity proposal = new MovieProposalEntity(
+                openSession(7L),
+                movie(1L, "Dune: Part Two"),
+                "Paul and the Fremen.",
+                1);
+
+        ReflectionTestUtils.setField(proposal, "id", id);
+
+        return proposal;
+    }
+
     private void stubMovies() {
         lenient().when(movieService.requireMovie(1L))
                 .thenReturn(movie(1L, "Dune: Part Two"));

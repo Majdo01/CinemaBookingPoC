@@ -68,11 +68,19 @@ public class ScreeningService {
    * {@link #AUDITORIUM_NAME}: the cinema has no second room, so a request for
    * another room is rejected instead of silently ignored.</p>
    *
+   * <p>The start time must be in the future and the slot must still be free.
+   * These are the same rules {@link #updateScreening} applies, so a time that
+   * cannot be booked by an update cannot be booked by a create either.</p>
+   *
    * @return the saved screening, with the id the database generated
    * @throws InvalidRequestException when the movie is not in the catalogue,
-   *                                 another room was requested, or the start
-   *                                 time is not an ISO-8601 local date-time
+   *                                 another room was requested, the start
+   *                                 time is not an ISO-8601 local date-time,
+   *                                 or the start time is not in the future
+   * @throws ConflictException       when another screening already uses the
+   *                                 same room and start time
    */
+  @Transactional
   public ScreeningEntity createScreening(
       Long movieId,
       String rawStartTime,
@@ -102,6 +110,17 @@ public class ScreeningService {
       startTime = LocalDateTime.parse(startTimeValue);
     } catch (DateTimeParseException exception) {
       throw new InvalidRequestException(START_TIME_FORMAT_MESSAGE);
+    }
+
+    if (!startTime.isAfter(LocalDateTime.now(clock))) {
+      throw new InvalidRequestException(
+          "Screening must be in the future.");
+    }
+
+    if (screeningRepository.existsByStartTimeAndRoom(
+        startTime, AUDITORIUM_NAME)) {
+      throw new ConflictException(
+          "The selected time is already booked.");
     }
 
     return screeningRepository.save(

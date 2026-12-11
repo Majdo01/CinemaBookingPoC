@@ -52,13 +52,13 @@ public class CancelReservationTests : BunitContext
 
         string markup = cut.Markup;
         Assert.Contains("Dune: Part Two", markup);
-        Assert.Contains("05.12.2026", markup);
+        Assert.Contains("Sat 5 Dec", markup);
         Assert.Contains("21:00", markup);
         Assert.Contains("Sal 2", markup);
         Assert.Contains("A5", markup);
 
         Assert.Contains("Oppenheimer", markup);
-        Assert.Contains("06.12.2026", markup);
+        Assert.Contains("Sun 6 Dec", markup);
         Assert.Contains("18:15", markup);
         Assert.Contains("Sal 3", markup);
         Assert.Contains("B2", markup);
@@ -140,7 +140,7 @@ public class CancelReservationTests : BunitContext
         string confirmation = cut.Find(".alert-success").TextContent;
         Assert.Contains("Reservation cancelled", confirmation);
         Assert.Contains(
-            """Reservation #5 for "Dune: Part Two", 05.12.2026 at 21:00 in Sal 2 (seat A5) was cancelled.""",
+            """Reservation #5 for "Dune: Part Two", Sat 5 Dec at 21:00 in Sal 2 (seat A5) was cancelled.""",
             confirmation);
         Assert.Contains("Seat A5 is available again", confirmation);
 

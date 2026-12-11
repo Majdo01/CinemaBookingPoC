@@ -321,7 +321,7 @@ public class ReservationsControllerTests
     }
 
     [Fact]
-    public async Task GetReservations_ReturnsReservedSeatsWithStudentDetails()
+    public async Task GetReservations_ReturnsOnlyTheReservedSeats()
     {
         var service = new FakeReservationService
         {
@@ -362,9 +362,11 @@ public class ReservationsControllerTests
         Assert.Equal(5, first.GetProperty("id").GetInt64());
         Assert.Equal(10, first.GetProperty("screeningId").GetInt64());
         Assert.Equal("A1", first.GetProperty("seatNumber").GetString());
-        Assert.Equal("Ada", first.GetProperty("firstName").GetString());
-        Assert.Equal("Lovelace", first.GetProperty("lastName").GetString());
-        Assert.Equal("ada@via.dk", first.GetProperty("studentEmail").GetString());
+
+        // The seat map is public: it must not expose the students' details.
+        Assert.False(first.TryGetProperty("firstName", out _));
+        Assert.False(first.TryGetProperty("lastName", out _));
+        Assert.False(first.TryGetProperty("studentEmail", out _));
 
         Assert.Equal(1, service.GetCalls);
         Assert.Equal(10, service.LastGetRequest!.ScreeningId);

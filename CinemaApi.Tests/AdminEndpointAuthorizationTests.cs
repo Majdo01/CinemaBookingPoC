@@ -234,4 +234,72 @@ public class AdminEndpointAuthorizationTests : IClassFixture<AdminEndpointAuthor
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
+
+    [Fact]
+    public async Task ClosingAVotingSessionWithoutATokenReturns401()
+    {
+        HttpClient client = AdministratorClient();
+
+        HttpResponseMessage response =
+            await client.PostAsync("/api/voting-sessions/1/close", content: null);
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AStudentTokenCannotCloseAVotingSession()
+    {
+        HttpClient client = AdministratorClient(TokenFor("STUDENT"));
+
+        HttpResponseMessage response =
+            await client.PostAsync("/api/voting-sessions/1/close", content: null);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnAdministratorsTokenPassesAuthorizationForClosingAVotingSession()
+    {
+        HttpClient client = AdministratorClient(TokenFor("ADMIN"));
+
+        // Session id 0 is rejected before any gRPC call, so a 400 proves the
+        // token was accepted and the ADMIN role matched.
+        HttpResponseMessage response =
+            await client.PostAsync("/api/voting-sessions/0/close", content: null);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task RemovingAMovieProposalWithoutATokenReturns401()
+    {
+        HttpClient client = AdministratorClient();
+
+        HttpResponseMessage response =
+            await client.DeleteAsync("/api/movie-proposals/1");
+
+        Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AStudentTokenCannotRemoveAMovieProposal()
+    {
+        HttpClient client = AdministratorClient(TokenFor("STUDENT"));
+
+        HttpResponseMessage response =
+            await client.DeleteAsync("/api/movie-proposals/1");
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AnAdministratorsTokenPassesAuthorizationForRemovingAMovieProposal()
+    {
+        HttpClient client = AdministratorClient(TokenFor("ADMIN"));
+
+        HttpResponseMessage response =
+            await client.DeleteAsync("/api/movie-proposals/0");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }

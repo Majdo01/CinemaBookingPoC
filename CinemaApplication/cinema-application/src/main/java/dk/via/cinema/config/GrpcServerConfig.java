@@ -1,5 +1,11 @@
-package dk.via.cinema.service;
+package dk.via.cinema.config;
 
+import dk.via.cinema.service.AdminAuthenticationGrpcService;
+import dk.via.cinema.service.MovieCatalogueGrpcService;
+import dk.via.cinema.service.MovieProposalGrpcService;
+import dk.via.cinema.service.MovieVoteGrpcService;
+import dk.via.cinema.service.ScreeningGrpcService;
+import dk.via.cinema.service.VotingResultsGrpcService;
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
 import org.slf4j.Logger;

@@ -365,8 +365,10 @@ assert_equals "1" \
 request GET "$API_URL/api/screenings/$SCREENING_ID/reservations"
 assert_equals "200" "$STATUS" "GET reservations returns 200"
 assert_contains '"seatNumber":"B3"' "$BODY" "GET reservations returns the reserved seat"
-assert_contains '"studentEmail":"ada@via.dk"' "$BODY" \
-  "GET reservations returns the reserved student"
+case "$BODY" in
+  *'"studentEmail"'*) record_fail "GET reservations must not expose the student's email" ;;
+  *) record_pass "GET reservations does not expose the student's email" ;;
+esac
 
 # ------------------------------------------------------------------ conflicts --
 

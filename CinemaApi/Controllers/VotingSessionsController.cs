@@ -52,13 +52,15 @@ public class VotingSessionsController : ControllerBase
                 startTime = session.StartTime,
                 room = session.Room,
                 status = session.Status,
+                votingDeadline = session.VotingDeadline,
                 proposals = session.Proposals.Select(proposal => new
                 {
                     id = proposal.ProposalId,
                     movieId = proposal.MovieId,
                     movieTitle = proposal.MovieTitle,
                     description = proposal.Description,
-                    voteCount = proposal.VoteCount
+                    voteCount = proposal.VoteCount,
+                    status = proposal.Status
                 })
             }));
         }
@@ -160,8 +162,8 @@ public class VotingSessionsController : ControllerBase
     /// Publishes the three movie proposals of one screening and answers with
     /// the session that was actually stored, so the administrator sees the real
     /// screening data and the real proposals instead of a guess.
+    /// Publishing movie proposals is an administrator operation.
     /// </summary>
-    /// <summary>Publishing movie proposals is an administrator operation.</summary>
     [HttpPost]
     [Authorize(Roles = AdminRoles.Admin)]
     public async Task<IActionResult> CreateVotingSession(
@@ -240,6 +242,52 @@ public class VotingSessionsController : ControllerBase
         {
             return GrpcErrorHandler.GrpcFailure(
                 exception, logger, "creating movie proposals");
+        }
+    }
+
+    /// <summary>Closing a voting session is an administrator operation.</summary>
+    [HttpPost("{votingSessionId:long}/close")]
+    [Authorize(Roles = AdminRoles.Admin)]
+    public async Task<IActionResult> CloseVotingSession(
+        long votingSessionId,
+        CancellationToken cancellationToken)
+    {
+        if (votingSessionId <= 0)
+        {
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                "Voting session ID must be greater than 0.");
+        }
+
+        try
+        {
+            var response = await movieProposalService.CloseVotingSessionAsync(
+                new CloseVotingSessionRequest
+                {
+                    VotingSessionId = votingSessionId
+                },
+                cancellationToken);
+
+            if (!response.Success)
+            {
+                return GrpcErrorHandler.Error(
+                    StatusCodes.Status400BadRequest,
+                    string.IsNullOrWhiteSpace(response.Message)
+                        ? "The voting session could not be closed."
+                        : response.Message);
+            }
+
+            return Ok(new
+            {
+                id = response.VotingSessionId,
+                status = response.Status,
+                votingDeadline = response.VotingDeadline
+            });
+        }
+        catch (RpcException exception)
+        {
+            return GrpcErrorHandler.GrpcFailure(
+                exception, logger, "closing a voting session");
         }
     }
 

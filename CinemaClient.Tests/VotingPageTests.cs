@@ -72,7 +72,7 @@ public class VotingPageTests : BunitContext
         string secondGroup = cut.Find("#proposal-200").GetAttribute("name")!;
         Assert.NotEqual(firstGroup, secondGroup);
 
-        Assert.Contains("submitted vote is final", cut.Markup);
+        Assert.Contains("One vote per screening slot.", cut.Markup);
     }
 
     [Fact]
@@ -157,10 +157,13 @@ public class VotingPageTests : BunitContext
         Assert.Empty(cut.FindAll("#session-2 .alert-success"));
         Assert.Empty(cut.FindAll("#session-3 .alert-success"));
 
+        string session = cut.Find("#session-1").TextContent;
+        Assert.Contains("Sat 15 Jun", session);
+        Assert.Contains("19:30", session);
+
         string confirmation = cut.Find("#session-1 .alert-success").TextContent;
         Assert.Contains("Dune: Part Two", confirmation);
-        Assert.Contains("15.06.2030", confirmation);
-        Assert.Contains("19:30", confirmation);
+        Assert.Contains("This vote is final.", confirmation);
     }
 
     [Fact]

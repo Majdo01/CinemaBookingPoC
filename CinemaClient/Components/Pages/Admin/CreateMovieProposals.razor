@@ -155,7 +155,6 @@ else
                 All three movies must be different and come from the catalogue.
             </p>
 
-            @* ALT0: Cancel next to the submit button ends the use case without saving. *@
             <div class="d-flex gap-2">
                 <button type="submit" class="btn btn-primary" disabled="@isPublishing">
                     @(isPublishing ? "Publishing..." : "Publish")
@@ -259,7 +258,7 @@ else
 
     private async Task PublishAsync()
     {
-        // ALT3: a second click while the first request runs must not publish twice.
+        // A second click while the first request runs must not publish twice.
         if (isPublishing)
         {
             return;

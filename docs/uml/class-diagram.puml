@@ -75,6 +75,35 @@ package "Blazor Client\n«CinemaClient»" as Client {
     - LoadScreenings() : Task
   }
 
+  class "EditScreening" as EditScreening <<component>> {
+    - screenings : List<ScreeningDto>
+    - movies : List<MovieDto>
+    - times : List<string>
+    - form : ScreeningForm
+    - selected : ScreeningDto
+    - selectedId : long?
+    - LoadAsync() : Task
+    - SaveAsync() : Task
+    - LoadStoredValuesIntoForm(screening) : void
+  }
+
+  class "CancelScreening" as CancelScreening <<component>> {
+    - screenings : List<ScreeningDto>
+    - pending : ScreeningDto
+    - LoadAsync() : Task
+    - AskCancel(screening) : void
+    - ConfirmCancelAsync() : Task
+  }
+
+  class "ProposalManagement" as ProposalManagement <<component>> {
+    - sessions : List<VotingSessionDto>
+    - pending : PendingAction
+    - LoadAsync() : Task
+    - AskClose(session) : void
+    - AskRemove(session, proposal) : void
+    - ConfirmAsync() : Task
+  }
+
   class "ReserveSeat" as ReserveSeat <<component>> {
     + ScreeningId : long
     - form : ReservationFormModel
@@ -134,6 +163,34 @@ package "Blazor Client\n«CinemaClient»" as Client {
 
   class "ReservationConfirmationService" as ReservationConfirmationService <<client service>> {
     + HandleResponseAsync(response) : Task<ReservationResult>
+  }
+
+  class "Login" as Login <<component>> {
+    - form : AdminLoginForm
+    - ReturnUrl : string
+    + SignInAsync() : Task
+    - ContinueToAdminPages() : void
+    - Logout() : void
+  }
+
+  class "RequireAdmin" as RequireAdmin <<security component>> {
+    + ChildContent : RenderFragment
+    - RedirectIfSignedOut() : void
+    - Logout() : void
+  }
+
+  class "AdminSession" as AdminSession <<client service>> {
+    - Email : string
+    - Token : string
+    - ExpiresAt : DateTimeOffset
+    + IsSignedIn : bool
+    + SignIn(email, token, expiresAt) : void
+    + SignOut() : void
+    + Changed : event
+  }
+
+  class "AdminApiClient" as AdminApiClient <<client service>> {
+    + CreateClient() : HttpClient
   }
 
   package "Client view models «DTOs»" as ClientModels {
@@ -230,6 +287,11 @@ package "Blazor Client\n«CinemaClient»" as Client {
       + MovieProposalId : long?
     }
 
+    class "AdminLoginForm" as AdminLoginForm <<form model>> {
+      + Email : string
+      + Password : string
+    }
+
     class "CancelReservationForm" as CancelReservationForm <<form model>> {
       + StudentEmail : string
     }
@@ -241,6 +303,8 @@ package "C# Web API\n«CinemaApi»" as Api {
   class "ScreeningsController" as ScreeningsController <<controller>> {
     + GetScreenings(cancellationToken) : Task<IActionResult>
     + CreateScreening(request) : Task<IActionResult>
+    + UpdateScreening(screeningId, request) : Task<IActionResult>
+    + CancelScreening(screeningId) : Task<IActionResult>
   }
 
   class "ReservationsController" as ReservationsController <<controller>> {
@@ -258,6 +322,20 @@ package "C# Web API\n«CinemaApi»" as Api {
     + GetVotingSessions(cancellationToken) : Task<IActionResult>
     + SubmitVote(votingSessionId, request) : Task<IActionResult>
     + CreateVotingSession(request) : Task<IActionResult>
+    + CloseVotingSession(votingSessionId) : Task<IActionResult>
+  }
+
+  class "MovieProposalsController" as MovieProposalsController <<controller>> {
+    + RemoveMovieProposal(proposalId) : Task<IActionResult>
+  }
+
+  class "AuthController" as AuthController <<controller>> {
+    + InvalidCredentialsMessage : string
+    + Login(request) : Task<IActionResult>
+  }
+
+  class "AdminReservationsController" as AdminReservationsController <<controller>> {
+    + GetReservations(screeningId) : Task<IActionResult>
   }
 
   class "MovieVotesController" as MovieVotesController <<controller, legacy>> {
@@ -269,6 +347,8 @@ package "C# Web API\n«CinemaApi»" as Api {
   interface "IScreeningService" as IScreeningService {
     + GetScreeningsAsync() : Task<ScreeningList>
     + CreateScreeningAsync(request) : Task<CreateScreeningResponse>
+    + UpdateScreeningAsync(request) : Task<UpdateScreeningResponse>
+    + CancelScreeningAsync(request) : Task<CancelScreeningResponse>
   }
 
   interface "IReservationService" as IReservationService {
@@ -284,6 +364,8 @@ package "C# Web API\n«CinemaApi»" as Api {
 
   interface "IMovieProposalService" as IMovieProposalService {
     + CreateMovieProposalsAsync(request) : Task<CreateMovieProposalResponse>
+    + CloseVotingSessionAsync(request) : Task<CloseVotingSessionResponse>
+    + RemoveMovieProposalAsync(request) : Task<RemoveMovieProposalResponse>
   }
 
   interface "IMovieVoteService" as IMovieVoteService {
@@ -296,9 +378,19 @@ package "C# Web API\n«CinemaApi»" as Api {
     + GetAllVotingResultsAsync() : Task<GetAllVotingResultsResponse>
   }
 
+  interface "IAdminAuthenticationService" as IAdminAuthenticationService {
+    + AuthenticateAsync(request) : Task<AdminLoginResponse>
+  }
+
+  interface "IJwtTokenService" as IJwtTokenService {
+    + Issue(adminId, email, role) : IssuedToken
+  }
+
   class "ScreeningGrpcService" as ApiScreeningGrpcService <<C# gRPC client>> {
     + GetScreeningsAsync() : Task<ScreeningList>
     + CreateScreeningAsync(request) : Task<CreateScreeningResponse>
+    + UpdateScreeningAsync(request) : Task<UpdateScreeningResponse>
+    + CancelScreeningAsync(request) : Task<CancelScreeningResponse>
   }
 
   class "ReservationGrpcService" as ReservationGrpcService <<C# gRPC client>> {
@@ -314,6 +406,8 @@ package "C# Web API\n«CinemaApi»" as Api {
 
   class "MovieProposalGrpcService" as MovieProposalGrpcService <<C# gRPC client>> {
     + CreateMovieProposalsAsync(request) : Task<CreateMovieProposalResponse>
+    + CloseVotingSessionAsync(request) : Task<CloseVotingSessionResponse>
+    + RemoveMovieProposalAsync(request) : Task<RemoveMovieProposalResponse>
   }
 
   class "MovieVoteGrpcService" as MovieVoteGrpcService <<C# gRPC client>> {
@@ -326,12 +420,31 @@ package "C# Web API\n«CinemaApi»" as Api {
     + GetAllVotingResultsAsync() : Task<GetAllVotingResultsResponse>
   }
 
+  class "AdminAuthenticationGrpcService" as ApiAdminAuthenticationGrpcService <<C# gRPC client>> {
+    + AuthenticateAsync(request) : Task<AdminLoginResponse>
+  }
+
+  class "JwtTokenService" as JwtTokenService <<JWT issuer>> {
+    + Issue(adminId, email, role) : IssuedToken
+    + CreateValidationParameters(options)$ : TokenValidationParameters
+  }
+
   package "API DTOs «records»" as ApiDtos {
 
     class "CreateScreeningRequestDto" as CreateScreeningRequestDto <<record>> {
       + MovieId : long
       + StartTime : string
       + Room : string
+    }
+
+    class "UpdateScreeningRequestDto" as UpdateScreeningRequestDto <<record>> {
+      + MovieId : long
+      + StartTime : string
+    }
+
+    class "AdminLoginRequestDto" as AdminLoginRequestDto <<record>> {
+      + Email : string
+      + Password : string
     }
 
     class "CreateReservationRequestDto" as CreateReservationRequestDto <<record>> {
@@ -374,6 +487,8 @@ package "Java Backend\n«CinemaApplication»" as Backend {
     - reservationService : ReservationService
     + listScreenings(request, observer) : void
     + createScreening(request, observer) : void
+    + updateScreening(request, observer) : void
+    + cancelScreening(request, observer) : void
     + createReservation(request, observer) : void
     + getReservedSeats(request, observer) : void
     + getReservationsByEmail(request, observer) : void
@@ -388,6 +503,8 @@ package "Java Backend\n«CinemaApplication»" as Backend {
   class "MovieProposalGrpcService" as JavaMovieProposalGrpcService <<Java gRPC endpoint>> {
     - movieProposalService : MovieProposalService
     + createMovieProposals(request, observer) : void
+    + closeVotingSession(request, observer) : void
+    + removeMovieProposal(request, observer) : void
   }
 
   class "MovieVoteGrpcService" as JavaMovieVoteGrpcService <<Java gRPC endpoint>> {
@@ -405,8 +522,13 @@ package "Java Backend\n«CinemaApplication»" as Backend {
   class "ScreeningService" as JavaScreeningService <<Java @Service>> {
     - screeningRepository : ScreeningRepository
     - movieService : MovieService
+    - reservationRepository : ReservationRepository
+    - movieVotingSessionRepository : MovieVotingSessionRepository
+    - clock : Clock
     + listScreenings() : List<ScreeningEntity>
     + createScreening(movieId, startTime, room)
+    + updateScreening(screeningId, movieId, startTime)
+    + cancelScreening(screeningId) : void
   }
 
   class "ReservationService" as JavaReservationService <<Java @Service>> {
@@ -430,7 +552,10 @@ package "Java Backend\n«CinemaApplication»" as Backend {
     - movieVotingSessionRepository : MovieVotingSessionRepository
     - screeningRepository : ScreeningRepository
     - movieService : MovieService
+    - clock : Clock
     + createAndPublishProposals(screeningId, proposals)
+    + closeVotingSession(votingSessionId)
+    + removeMovieProposal(proposalId)
   }
 
   class "MovieVoteService" as JavaMovieVoteService <<Java @Service>> {
@@ -448,7 +573,27 @@ package "Java Backend\n«CinemaApplication»" as Backend {
     + getAllVotingResults() : List<VotingSessionResult>
   }
 
+  class "AdminAuthenticationGrpcService" as JavaAdminAuthenticationGrpcService <<Java gRPC endpoint>> {
+    - adminAuthenticationService : AdminAuthenticationService
+    + authenticate(request, observer) : void
+  }
+
+  class "AdminAuthenticationService" as JavaAdminAuthenticationService <<Java @Service>> {
+    - adminRepository : AdminRepository
+    - passwordEncoder : PasswordEncoder
+    + authenticate(email, password) : AuthenticatedAdmin
+    + createAdministrator(email, password) : AdminEntity
+    + administratorExists(email) : boolean
+  }
+
   interface "ScreeningRepository" as ScreeningRepository <<Spring Data>> {
+    + existsByStartTimeAndRoom(startTime, room) : boolean
+    + existsByStartTimeAndRoomAndIdNot(startTime, room, id) : boolean
+  }
+
+  interface "AdminRepository" as AdminRepository <<Spring Data>> {
+    + findByEmailIgnoreCase(email) : Optional<AdminEntity>
+    + existsByEmailIgnoreCase(email) : boolean
   }
 
   interface "ReservationRepository" as ReservationRepository <<Spring Data>> {
@@ -536,6 +681,17 @@ package "Java Backend\n«CinemaApplication»" as Backend {
     + getPosition() : int
   }
 
+  class "AdminEntity" as AdminEntity <<@Entity>> {
+    - id : Long
+    - email : String
+    - passwordHash : String
+    - role : String
+    + getId() : Long
+    + getEmail() : String
+    + getRole() : String
+    + isAdmin() : boolean
+  }
+
   class "MovieVoteEntity" as MovieVoteEntity <<@Entity>> {
     - id : Long
     - votingSession : MovieVotingSessionEntity
@@ -555,6 +711,11 @@ CreateScreening ..> MoviesController : «HTTP GET api/movies»
 ReserveSeat ..> ScreeningsController : «HTTP GET api/screenings»
 ReserveSeat ..> ReservationsController : «HTTP GET + POST\napi/screenings/{id}/reservations»
 CancelReservation ..> ReservationsController : «HTTP GET api/reservations/{email}\nHTTP DELETE api/reservations/{id}»
+EditScreening ..> ScreeningsController : «HTTP GET api/screenings\nHTTP PUT api/screenings/{id}»
+CancelScreening ..> ScreeningsController : «HTTP GET api/screenings\nHTTP DELETE api/screenings/{id}»
+ProposalManagement ..> VotingSessionsController : «HTTP GET api/voting-sessions\nHTTP POST api/voting-sessions/{id}/close»
+ProposalManagement ..> MovieProposalsController : «HTTP DELETE api/movie-proposals/{id}»
+Login ..> AuthController : «HTTP POST api/auth/login»
 MovieProposals ..> VotingSessionsController : «HTTP GET api/voting-sessions»
 VoteForMovie ..> VotingSessionsController : «HTTP GET api/voting-sessions\nHTTP POST api/voting-sessions/{id}/votes»
 CreateMovieProposals ..> VotingSessionsController : «HTTP POST api/voting-sessions»
@@ -563,6 +724,21 @@ CreateMovieProposals ..> MoviesController : «HTTP GET api/movies»
 VotingResults ..> VotingSessionsController : «HTTP GET api/voting-sessions»
 
 Home ..> ScreeningDto : «reads»
+EditScreening ..> ScreeningDto : «reads»
+CancelScreening ..> ScreeningDto : «reads»
+ProposalManagement ..> VotingSessionDto : «reads»
+EditScreening ..> ScreeningForm
+CreateScreening ..> RequireAdmin : «renders»
+EditScreening ..> RequireAdmin : «renders»
+CancelScreening ..> RequireAdmin : «renders»
+ProposalManagement ..> RequireAdmin : «renders»
+RequireAdmin ..> AdminSession : «checks IsSignedIn»
+Login ..> AdminSession : «signs in»
+Login ..> AdminLoginForm
+AdminApiClient ..> AdminSession : «reads token»
+EditScreening ..> AdminApiClient : «uses»
+CancelScreening ..> AdminApiClient : «uses»
+ProposalManagement ..> AdminApiClient : «uses»
 ReserveSeat ..> ReservationFormModel
 ReserveSeat ..> ReservationConfirmationService
 ReservationConfirmationService ..> ReservationConfirmationDto : «creates»
@@ -581,6 +757,8 @@ VotingStatistics ..> MovieProposalDto : «reads»
 
 ' ------------------------------------------------------------- client / API
 IScreeningService <|.. ApiScreeningGrpcService
+IAdminAuthenticationService <|.. ApiAdminAuthenticationGrpcService
+IJwtTokenService <|.. JwtTokenService
 IReservationService <|.. ReservationGrpcService
 IMovieService <|.. MovieCatalogueGrpcService
 IMovieProposalService <|.. MovieProposalGrpcService
@@ -595,8 +773,14 @@ VotingSessionsController "1" --> "1" IMovieProposalService : movieProposalServic
 VotingSessionsController "1" --> "1" IMovieVoteService : movieVoteService
 VotingSessionsController "1" --> "1" IVotingResultsService : votingResultsService
 MovieVotesController "1" --> "1" IMovieVoteService : movieVoteService
+MovieProposalsController "1" --> "1" IMovieProposalService : movieProposalService
+AdminReservationsController "1" --> "1" IReservationService : reservationService
+AuthController "1" --> "1" IAdminAuthenticationService : authService
+AuthController "1" --> "1" IJwtTokenService : tokenService
 
 ScreeningsController ..> CreateScreeningRequestDto : «binds»
+ScreeningsController ..> UpdateScreeningRequestDto : «binds»
+AuthController ..> AdminLoginRequestDto : «binds»
 ReservationsController ..> CreateReservationRequestDto : «binds»
 VotingSessionsController ..> CreateVotingSessionRequestDto : «binds»
 VotingSessionsController ..> SubmitVoteRequestDto : «binds»
@@ -606,12 +790,13 @@ MovieVotesController ..> VotingResultDto : «returns»
 CreateVotingSessionRequestDto "1" *-- "3" CreateMovieProposalDto : proposals
 
 ' ------------------------------------------------------------ API / backend
-ApiScreeningGrpcService ..> JavaScreeningGrpcService : «gRPC :9090 ListScreenings\nCreateScreening»
+ApiScreeningGrpcService ..> JavaScreeningGrpcService : «gRPC :9090 ListScreenings\nCreateScreening\nUpdateScreening\nCancelScreening»
 ReservationGrpcService ..> JavaScreeningGrpcService : «gRPC :9090 CreateReservation\nGetReservedSeats\nGetReservationsByEmail\nCancelReservation»
 MovieCatalogueGrpcService ..> JavaMovieCatalogueGrpcService : «gRPC :9090 ListMovies»
-MovieProposalGrpcService ..> JavaMovieProposalGrpcService : «gRPC :9090 CreateMovieProposals»
+MovieProposalGrpcService ..> JavaMovieProposalGrpcService : «gRPC :9090 CreateMovieProposals\nCloseVotingSession\nRemoveMovieProposal»
 MovieVoteGrpcService ..> JavaMovieVoteGrpcService : «gRPC :9090 GetOpenMovieProposals\nSubmitVote\nGetVotingResults»
 VotingResultsGrpcService ..> JavaVotingResultsGrpcService : «gRPC :9090 GetAllVotingResults»
+ApiAdminAuthenticationGrpcService ..> JavaAdminAuthenticationGrpcService : «gRPC :9090 Authenticate»
 
 ' ----------------------------------------------------------------- backend
 JavaScreeningGrpcService "1" --> "1" JavaScreeningService : screeningService
@@ -620,6 +805,7 @@ JavaMovieCatalogueGrpcService "1" --> "1" JavaMovieService : movieService
 JavaMovieProposalGrpcService "1" --> "1" JavaMovieProposalService : movieProposalService
 JavaMovieVoteGrpcService "1" --> "1" JavaMovieVoteService : movieVoteService
 JavaVotingResultsGrpcService "1" --> "1" JavaVotingResultsService : votingResultsService
+JavaAdminAuthenticationGrpcService "1" --> "1" JavaAdminAuthenticationService : adminAuthenticationService
 
 JavaScreeningService "1" --> "1" ScreeningRepository : screeningRepository
 JavaScreeningService "1" --> "1" JavaMovieService : movieService
@@ -635,6 +821,7 @@ JavaMovieVoteService "1" --> "1" MovieProposalRepository : movieProposalReposito
 JavaMovieVoteService "1" --> "1" MovieVotingSessionRepository : movieVotingSessionRepository
 JavaVotingResultsService "1" --> "1" MovieVotingSessionRepository : movieVotingSessionRepository
 JavaVotingResultsService "1" --> "1" JavaMovieVoteService : movieVoteService
+JavaAdminAuthenticationService "1" --> "1" AdminRepository : adminRepository
 
 ScreeningRepository "1" -- "0..*" ScreeningEntity : manages
 MovieRepository "1" -- "0..*" MovieEntity : manages
@@ -642,6 +829,7 @@ ReservationRepository "1" -- "0..*" ReservationEntity : manages
 MovieVotingSessionRepository "1" -- "0..*" MovieVotingSessionEntity : manages
 MovieProposalRepository "1" -- "0..*" MovieProposalEntity : manages
 MovieVoteRepository "1" -- "0..*" MovieVoteEntity : manages
+AdminRepository "1" -- "0..*" AdminEntity : manages
 
 ScreeningEntity "0..*" --> "0..1" MovieEntity : movie
 ReservationEntity "0..*" --> "1" ScreeningEntity : screening

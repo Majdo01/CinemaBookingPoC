@@ -204,6 +204,50 @@ public class ScreeningsControllerTests
     }
 
     [Fact]
+    public async Task CreateScreening_PastStartTime_Returns400WithServerMessage()
+    {
+        var service = new FakeScreeningService
+        {
+            CreateHandler = (_, _) => throw RpcError(
+                StatusCode.InvalidArgument,
+                "Screening must be in the future.")
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CreateScreening(
+            ValidRequest(),
+            CancellationToken.None);
+
+        ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(400, badRequest.StatusCode);
+        Assert.Equal(
+            "Screening must be in the future.",
+            Serialize(badRequest.Value).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task CreateScreening_TakenSlot_Returns409WithServerMessage()
+    {
+        var service = new FakeScreeningService
+        {
+            CreateHandler = (_, _) => throw RpcError(
+                StatusCode.FailedPrecondition,
+                "The selected time is already booked.")
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CreateScreening(
+            ValidRequest(),
+            CancellationToken.None);
+
+        ObjectResult conflict = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(409, conflict.StatusCode);
+        Assert.Equal(
+            "The selected time is already booked.",
+            Serialize(conflict.Value).GetProperty("error").GetString());
+    }
+
+    [Fact]
     public async Task CreateScreening_GrpcUnavailable_Returns503()
     {
         var service = new FakeScreeningService

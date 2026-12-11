@@ -94,6 +94,30 @@ public class CreateScreeningTests : BunitContext
     }
 
     [Fact]
+    public void CreatingAScreeningForATakenSlotShowsTheServerMessage()
+    {
+        handler.PostHandler = (_, _) => Task.FromResult(
+            StubHttpHandler.Json(
+                HttpStatusCode.Conflict,
+                """{"error":"The selected time is already booked."}"""));
+
+        IRenderedComponent<CreateScreening> cut = RenderPage();
+
+        cut.Find("#movie").Change("1");
+        cut.Find("#date").Change("2030-06-15");
+        cut.Find("#time").Change("21:00");
+
+        cut.Find("form").Submit();
+
+        cut.WaitForState(() => cut.FindAll(".alert-danger").Count == 1);
+
+        Assert.Contains(
+            "The selected time is already booked.",
+            cut.Find(".alert-danger").TextContent);
+        Assert.Empty(cut.FindAll(".alert-success"));
+    }
+
+    [Fact]
     public void CreatingWithoutAMovieDoesNotCallTheApi()
     {
         IRenderedComponent<CreateScreening> cut = RenderPage();

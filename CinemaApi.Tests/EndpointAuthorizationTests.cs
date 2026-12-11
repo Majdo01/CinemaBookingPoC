@@ -47,6 +47,14 @@ public class EndpointAuthorizationTests
             "publishing movie proposals must require the ADMIN role");
 
         Assert.True(
+            RequiresAdmin(Action<VotingSessionsController>(nameof(VotingSessionsController.CloseVotingSession))),
+            "closing a voting session must require the ADMIN role");
+
+        Assert.True(
+            RequiresAdmin(Action<MovieProposalsController>(nameof(MovieProposalsController.RemoveMovieProposal))),
+            "removing a movie proposal must require the ADMIN role");
+
+        Assert.True(
             RequiresAdmin(Action<AdminReservationsController>(nameof(AdminReservationsController.GetReservations))),
             "the administrative reservation list must require the ADMIN role");
     }

@@ -51,7 +51,7 @@ public class VotingResultsTests : BunitContext
 
         string markup = cut.Markup;
 
-        Assert.Contains("15.06.2030", markup);
+        Assert.Contains("Sat 15 Jun", markup);
         Assert.Contains("19:30", markup);
         Assert.Contains("22:00", markup);
         Assert.Contains("3 votes in total", markup);

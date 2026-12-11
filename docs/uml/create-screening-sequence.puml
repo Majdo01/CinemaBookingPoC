@@ -1,7 +1,7 @@
 @startuml create-screening-sequence
-' Cinema Booking PoC - UML sequence diagram for the first user story only:
-' "Create Screening". Every participant, message and step below exists in the
-' source code (see docs/uml/README.md for the file references).
+' Cinema Booking PoC - UML sequence diagram for the "Create Screening" flow.
+' Every participant, message and step below exists in the source code
+' (see docs/uml/README.md for the file references).
 '
 ' Render with PlantUML 1.2025.4:
 '   java -jar plantuml.jar -tsvg create-screening-sequence.puml
@@ -33,53 +33,102 @@ skinparam sequence {
   GroupBackgroundColor #FFFFFF
 }
 
-actor "Student" as Student
+actor "Administrator" as Admin
+participant "Blazor Client\nRequireAdmin" as Guard
 participant "Blazor Client\nCreateScreening.razor" as Blazor
 participant "C# Web API\nScreeningsController" as Api
 participant "C# gRPC Client\nScreeningGrpcService" as GrpcClient
 participant "Java gRPC Service\nScreeningGrpcService" as GrpcServer
+participant "Business rules\nScreeningService" as Service
 participant "Screening Repository\nScreeningRepository" as Repo
 database "PostgreSQL\nscreenings" as Db
 
-Student -> Blazor : 1. open Create Screening page (/screenings/create)
-activate Blazor
-Blazor --> Student : 2. display form\n(movie, date, time, room)
-deactivate Blazor
+Admin -> Guard : 1. open Create Screening page (/admin/screenings/create)
+activate Guard
+Guard -> Guard : 2. check AdminSession.IsSignedIn
+alt not signed in
+  Guard --> Admin : 2a. redirect to admin/login
+else signed in
+  Guard -> Blazor : 2b. render the page
+  activate Blazor
+  Blazor -> Api : 3. GET api/screenings and api/movies
+  activate Api
+  Api --> Blazor : 4. current screenings and movie catalogue
+  deactivate Api
+  deactivate Guard
 
-Student -> Blazor : 3. select movie, date, time and room
-Student -> Blazor : 4. submit form
-activate Blazor
-Blazor -> Blazor : 5. validate form\n(ScreeningForm DataAnnotations)
-Blazor -> Blazor : 6. combine date and time\nstartTime = yyyy-MM-ddTHH:mm:ss
-Blazor -> Api : 7. POST /api/screenings\n{movieTitle, startTime, room}
-activate Api
-Api -> Api : 8. CreateScreeningRequestValidator.Validate(request)
-alt invalid input
-  Api --> Blazor : 9a. 400 Bad Request\n{ "error": "..." }
-  Blazor --> Student : 9a. error alert,\nform keeps its values
-else
-  Api -> GrpcClient : 9b. CreateScreeningAsync(request, 10 s deadline)
-  activate GrpcClient
-  GrpcClient -> GrpcServer : 10. gRPC CreateScreening(CreateScreeningRequest)
-  activate GrpcServer
-  GrpcServer -> GrpcServer : 11. trim fields, parse startTime\n(invalid -> INVALID_ARGUMENT)
-  GrpcServer -> Repo : 12. save(new ScreeningEntity(...))
-  activate Repo
-  Repo -> Db : 13. INSERT INTO screenings
-  activate Db
-  Db --> Repo : 14. generated id, stored row
-  deactivate Db
-  Repo --> GrpcServer : 15. saved ScreeningEntity
-  deactivate Repo
-  GrpcServer --> GrpcClient : 16. CreateScreeningResponse\n(success = true, screening)
-  deactivate GrpcServer
-  GrpcClient --> Api : 17. CreateScreeningResponse
-  deactivate GrpcClient
-  Api --> Blazor : 18. 201 Created\n{id, movieTitle, startTime, room}
-  Blazor -> Blazor : 19. show success message, reset form
-  Blazor --> Student : 20. success message, empty form
+  Admin -> Blazor : 5. select movie, date and time
+  Admin -> Blazor : 6. submit form
+  Blazor -> Blazor : 7. validate form (ScreeningForm DataAnnotations)
+  Blazor -> Blazor : 8. combine date and time\nstartTime = yyyy-MM-ddTHH:mm:ss
+  Blazor -> Blazor : 9. report a clash with the loaded screenings
+  Blazor -> Api : 10. POST api/screenings\n{movieId, startTime}
+  activate Api
+  Api -> Api : 11. JWT bearer check, ADMIN role required
+  Api -> Api : 12. CreateScreeningRequestValidator.Validate(request)
+
+  alt invalid input
+    Api --> Blazor : 12a. 400 Bad Request { "error": "..." }
+    Blazor --> Admin : 12a. error alert, form keeps its values
+  else
+    Api -> GrpcClient : 12b. CreateScreeningAsync(request, 10 s deadline)
+    activate GrpcClient
+    GrpcClient -> GrpcServer : 13. gRPC CreateScreening(CreateScreeningRequest)
+    activate GrpcServer
+    GrpcServer -> Service : 14. createScreening(movieId, startTime, room)
+    activate Service
+
+    Service -> Service : 15. trim fields, parse startTime
+    alt startTime is not a local date-time
+      Service --> GrpcServer : 15a. InvalidRequestException
+      GrpcServer --> GrpcClient : 15a. INVALID_ARGUMENT
+      GrpcClient --> Api : 15a. RpcException
+      Api --> Blazor : 15a. 400 Bad Request
+    else startTime is not in the future
+      Service --> GrpcServer : 15b. InvalidRequestException
+      GrpcServer --> GrpcClient : 15b. INVALID_ARGUMENT
+      GrpcClient --> Api : 15b. RpcException
+      Api --> Blazor : 15b. 400 Bad Request
+      Blazor --> Admin : 15b. "Screening must be in the future."
+    else
+      Service -> Repo : 16. existsByStartTimeAndRoom(startTime, "Auditorium 2")
+      activate Repo
+      Repo -> Db : 17. SELECT screening for the same room and time
+      activate Db
+      Db --> Repo : 18. taken / free
+      deactivate Db
+      Repo --> Service : 19. boolean
+      deactivate Repo
+
+      alt slot is taken
+        Service --> GrpcServer : 19a. ConflictException
+        GrpcServer --> GrpcClient : 19a. FAILED_PRECONDITION
+        GrpcClient --> Api : 19a. RpcException
+        Api --> Blazor : 19a. 409 Conflict
+        Blazor --> Admin : 19a. "The selected time is already booked."
+      else
+        Service -> Repo : 20. save(new ScreeningEntity(movie, startTime, "Auditorium 2"))
+        activate Repo
+        Repo -> Db : 21. INSERT INTO screenings
+        activate Db
+        Db --> Repo : 22. generated id, stored row
+        deactivate Db
+        Repo --> Service : 23. saved ScreeningEntity
+        deactivate Repo
+        Service --> GrpcServer : 24. ScreeningEntity
+        deactivate Service
+        GrpcServer --> GrpcClient : 25. CreateScreeningResponse\n(success = true, screening)
+        deactivate GrpcServer
+        GrpcClient --> Api : 26. CreateScreeningResponse
+        deactivate GrpcClient
+        Api --> Blazor : 27. 201 Created\n{id, movieId, movieTitle, startTime, room}
+        Blazor -> Blazor : 28. show the created screening, reload the list
+        Blazor --> Admin : 29. success message, empty form
+      end
+    end
+  end
+  deactivate Api
+  deactivate Blazor
 end
-deactivate Api
-deactivate Blazor
 
 @enduml

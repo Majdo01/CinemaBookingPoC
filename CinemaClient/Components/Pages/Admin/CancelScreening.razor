@@ -1,8 +1,10 @@
 ﻿@page "/admin/screenings/cancel"
 @namespace CinemaClient.Components.Pages.Admin
 @using System.Net
-@inject IHttpClientFactory HttpClientFactory
+@using CinemaClient.Services
+@inject AdminApiClient AdminApi
 
+<RequireAdmin>
 <PageTitle>Cancel screening</PageTitle>
 <h1>Cancel screening</h1>
 <p>Cancel a scheduled screening. The students are told the screening is no longer taking place.</p>
@@ -94,6 +96,7 @@ else
         </div>
     }
 }
+</RequireAdmin>
 
 @code {
     private List<ScreeningDto> screenings = new();
@@ -119,7 +122,7 @@ else
 
         try
         {
-            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            HttpClient client = AdminApi.CreateClient();
             using HttpResponseMessage response = await client.GetAsync("api/screenings");
 
             if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
@@ -174,7 +177,7 @@ else
         errorMessage = null;
         successMessage = null;
 
-        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+        HttpClient client = AdminApi.CreateClient();
 
         try
         {

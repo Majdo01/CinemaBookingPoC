@@ -91,6 +91,9 @@ public class ScreeningGrpcService
     } catch (InvalidRequestException exception) {
       fail(responseObserver, invalidArgument(exception.getMessage()));
 
+    } catch (ConflictException exception) {
+      fail(responseObserver, failedPrecondition(exception.getMessage()));
+
     } catch (Exception exception) {
       // The client only receives a generic message; the cause stays in the log.
       log.error("Creating a screening failed", exception);

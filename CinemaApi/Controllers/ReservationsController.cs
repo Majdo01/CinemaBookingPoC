@@ -52,14 +52,14 @@ public class ReservationsController : ControllerBase
                 },
                 cancellationToken);
 
+            // The seat map is public, so it exposes which seats are taken and
+            // nothing about the students. Their details are only available
+            // through the administrator endpoint.
             var reservations = response.Reservations.Select(reservation => new
             {
                 reservation.Id,
                 reservation.ScreeningId,
-                reservation.SeatNumber,
-                reservation.FirstName,
-                reservation.LastName,
-                reservation.StudentEmail
+                reservation.SeatNumber
             });
 
             return Ok(reservations);

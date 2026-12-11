@@ -1,7 +1,8 @@
 ﻿@page "/admin/movie-proposals"
 @namespace CinemaClient.Components.Pages.Admin
 @using System.Net
-@inject IHttpClientFactory HttpClientFactory
+@using CinemaClient.Services
+@inject AdminApiClient AdminApi
 
 <PageTitle>Manage movie proposals</PageTitle>
 
@@ -208,7 +209,7 @@
 
         try
         {
-            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            HttpClient client = AdminApi.CreateClient();
             using HttpResponseMessage response = await client.GetAsync("api/voting-sessions");
 
             if (response.StatusCode == HttpStatusCode.ServiceUnavailable)
@@ -271,7 +272,7 @@
         errorMessage = null;
         successMessage = null;
 
-        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+        HttpClient client = AdminApi.CreateClient();
 
         try
         {

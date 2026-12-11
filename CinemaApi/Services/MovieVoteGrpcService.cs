@@ -4,7 +4,6 @@ namespace CinemaApi.Services;
 
 public class MovieVoteGrpcService : IMovieVoteService
 {
-    //This defines how long the application is willing to wait for a gRPC operation.
     private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(10);
 
     private readonly MovieVoteService.MovieVoteServiceClient client;
@@ -51,7 +50,6 @@ public class MovieVoteGrpcService : IMovieVoteService
             .ResponseAsync;
     }
 
-    //This calculates the exact time when the gRPC call should stop waiting.
     private static DateTime CallDeadline =>
         DateTime.UtcNow.Add(CallTimeout);
 }

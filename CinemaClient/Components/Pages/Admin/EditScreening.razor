@@ -2,8 +2,10 @@
 @namespace CinemaClient.Components.Pages.Admin
 @using System.Globalization
 @using System.Net
-@inject IHttpClientFactory HttpClientFactory
+@using CinemaClient.Services
+@inject AdminApiClient AdminApi
 
+<RequireAdmin>
 <PageTitle>Edit screening</PageTitle>
 <h1>Edit screening</h1>
 <p>Choose a screening, change its movie, date or start time and save the changes.</p>
@@ -113,6 +115,7 @@ else
         </p>
     }
 }
+</RequireAdmin>
 
 @code {
     private static readonly string[] defaultTimes = { "10:00", "13:00", "16:00", "18:30", "21:00" };
@@ -143,7 +146,7 @@ else
 
         try
         {
-            HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+            HttpClient client = AdminApi.CreateClient();
 
             movies = await client.GetFromJsonAsync<List<MovieDto>>("api/movies")
                      ?? new List<MovieDto>();
@@ -258,7 +261,7 @@ else
         DateTime startTime = form.Date!.Value.Date.Add(TimeSpan.Parse(form.Time!));
 
         isSaving = true;
-        HttpClient client = HttpClientFactory.CreateClient("CinemaApi");
+        HttpClient client = AdminApi.CreateClient();
 
         try
         {

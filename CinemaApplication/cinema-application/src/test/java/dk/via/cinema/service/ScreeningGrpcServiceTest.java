@@ -288,6 +288,93 @@ class ScreeningGrpcServiceTest {
   }
 
   @Test
+  void createScreeningWithAPastStartTimeReportsInvalidArgument() {
+    when(movieService.requireMovie(4L))
+        .thenReturn(movie(4L, "Perfect Days"));
+
+    CapturingObserver<CreateScreeningResponse> observer =
+        new CapturingObserver<>();
+
+    // The fixed clock reads 2026-01-01T10:00, so this start time has passed.
+    screeningGrpcService.createScreening(
+        request(4L, "2025-12-31T21:00:00", "Auditorium 2"),
+        observer);
+
+    assertEquals(Status.Code.INVALID_ARGUMENT,
+        observer.status().getStatus().getCode());
+    assertEquals("Screening must be in the future.",
+        observer.status().getStatus().getDescription());
+
+    verifyNoInteractions(screeningRepository);
+  }
+
+  @Test
+  void createScreeningAtTheCurrentTimeReportsInvalidArgument() {
+    when(movieService.requireMovie(4L))
+        .thenReturn(movie(4L, "Perfect Days"));
+
+    CapturingObserver<CreateScreeningResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.createScreening(
+        request(4L, "2026-01-01T10:00:00", "Auditorium 2"),
+        observer);
+
+    assertEquals(Status.Code.INVALID_ARGUMENT,
+        observer.status().getStatus().getCode());
+    assertEquals("Screening must be in the future.",
+        observer.status().getStatus().getDescription());
+
+    verifyNoInteractions(screeningRepository);
+  }
+
+  @Test
+  void createScreeningForATakenSlotReportsFailedPreconditionAndSavesNothing() {
+    when(movieService.requireMovie(4L))
+        .thenReturn(movie(4L, "Perfect Days"));
+    when(screeningRepository.existsByStartTimeAndRoom(
+        LocalDateTime.of(2026, 12, 5, 21, 0), "Auditorium 2"))
+        .thenReturn(true);
+
+    CapturingObserver<CreateScreeningResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.createScreening(
+        request(4L, "2026-12-05T21:00:00", "Auditorium 2"),
+        observer);
+
+    StatusRuntimeException error = observer.status();
+    assertEquals(Status.Code.FAILED_PRECONDITION,
+        error.getStatus().getCode());
+    assertEquals("The selected time is already booked.",
+        error.getStatus().getDescription());
+
+    assertTrue(observer.values.isEmpty(),
+        "a rejected request must not produce a response");
+    assertFalse(observer.completed);
+    verify(screeningRepository, never()).save(any(ScreeningEntity.class));
+  }
+
+  @Test
+  void createScreeningChecksTheSlotInTheOnlyAuditorium() {
+    when(movieService.requireMovie(4L))
+        .thenReturn(movie(4L, "Perfect Days"));
+    when(screeningRepository.save(any(ScreeningEntity.class)))
+        .thenAnswer(invocation -> invocation.getArgument(0));
+
+    CapturingObserver<CreateScreeningResponse> observer =
+        new CapturingObserver<>();
+
+    screeningGrpcService.createScreening(
+        request(4L, "2026-12-05T21:00:00", "auditorium 2"),
+        observer);
+
+    assertNull(observer.error);
+    verify(screeningRepository).existsByStartTimeAndRoom(
+        LocalDateTime.of(2026, 12, 5, 21, 0), "Auditorium 2");
+  }
+
+  @Test
   void createScreeningReportsInternalErrorWhenRepositoryFails() {
     when(movieService.requireMovie(4L))
         .thenReturn(movie(4L, "Perfect Days"));

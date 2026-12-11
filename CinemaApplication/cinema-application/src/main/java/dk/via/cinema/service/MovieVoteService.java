@@ -126,23 +126,19 @@ public class MovieVoteService {
         Long movieProposalId,
         String studentEmail) {
 
-        // Validate the proposal ID.
         if (movieProposalId == null || movieProposalId <= 0) {
             throw new InvalidRequestException(
                 "Invalid movie proposal ID.");
         }
 
-        // Validate the email.
         if (studentEmail == null || studentEmail.isBlank()) {
             throw new InvalidRequestException(
                 "Email address is required.");
         }
 
-        // Normalise the email.
         studentEmail = studentEmail.trim()
             .toLowerCase(Locale.ROOT);
 
-        // Validate the email format.
         if (studentEmail.length() > 255 ||
             !studentEmail.matches(
                 "^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")) {
@@ -151,18 +147,15 @@ public class MovieVoteService {
                 "Invalid email address format.");
         }
 
-        // Retrieve the selected movie proposal.
         MovieProposalEntity movieProposal =
             movieProposalRepository.findById(movieProposalId)
                 .orElseThrow(() ->
                     new ResourceNotFoundException(
                         "Movie proposal does not exist."));
 
-        // Retrieve the associated voting session.
         MovieVotingSessionEntity votingSession =
             movieProposal.getVotingSession();
 
-        // Check the session status and voting deadline.
         if (!"OPEN".equals(votingSession.getStatus())
             || !votingSession.getVotingDeadline()
             .isAfter(LocalDateTime.now(clock))) {
@@ -171,13 +164,11 @@ public class MovieVoteService {
                 "The voting session is closed.");
         }
 
-        // Check whether the movie proposal is available.
         if (!"OPEN".equals(movieProposal.getStatus())) {
             throw new InvalidRequestException(
                 "The movie proposal is no longer available.");
         }
 
-        // Check whether the student has already voted.
         if (movieVoteRepository
             .existsByVotingSession_IdAndStudentEmail(
                 votingSession.getId(),

@@ -228,8 +228,8 @@ public class AdminLoginTests : BunitContext
     {
         IRenderedComponent<NavMenu> cut = Render<NavMenu>();
 
-        Assert.Contains("Administrator Login", cut.Markup);
-        Assert.DoesNotContain("Create Screening", cut.Markup);
+        Assert.Contains("Staff sign in", cut.Markup);
+        Assert.DoesNotContain("Create screening", cut.Markup);
         Assert.DoesNotContain("Dashboard", cut.Markup);
 
         cut.InvokeAsync(() => Session.SignIn(
@@ -237,13 +237,13 @@ public class AdminLoginTests : BunitContext
             "issued-token",
             DateTimeOffset.UtcNow.AddHours(1)));
 
-        cut.WaitForState(() => cut.Markup.Contains("Create Screening"));
+        cut.WaitForState(() => cut.Markup.Contains("Create screening"));
 
         Assert.Contains("Dashboard", cut.Markup);
-        Assert.DoesNotContain("Administrator Login", cut.Markup);
+        Assert.DoesNotContain("Staff sign in", cut.Markup);
 
         // The student pages stay in the navigation.
-        Assert.Contains("Vote for Movie Proposals", cut.Markup);
-        Assert.Contains("Cancel Reservation", cut.Markup);
+        Assert.Contains("Vote for proposals", cut.Markup);
+        Assert.Contains("Cancel reservation", cut.Markup);
     }
 }

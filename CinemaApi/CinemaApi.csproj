@@ -15,7 +15,7 @@
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
     <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="10.0.11" />
-    <Protobuf Include="Protos\screenings.proto"
+    <Protobuf Include="Protos\cinema.proto"
               GrpcServices="Client" />
   </ItemGroup>
 

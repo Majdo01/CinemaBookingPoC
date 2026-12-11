@@ -72,19 +72,17 @@ public class MovieProposalService {
     @Transactional
     public PublishedProposals createAndPublishProposals(Long screeningId, List<MovieProposalInput> proposals) {
 
-        //validating the screening id
         if (screeningId == null || screeningId <= 0) {
             throw new InvalidRequestException("Invalid screening ID.");
         }
 
-        //validating the number of proposals
         if (proposals == null || proposals.size() != PROPOSALS_PER_SESSION)
         {
             throw new InvalidRequestException("Exactly three movie proposals are required.");
         }
 
-        //validating each movie proposal; the descriptions are trimmed first so
-        //the checks and the stored data agree
+        // Descriptions are trimmed before validation, so the checks and the
+        // stored data agree.
         List<MovieProposalInput> normalisedProposals = new ArrayList<>(proposals.size());
         Set<Long> selectedMovieIds = new HashSet<>();
 
@@ -125,7 +123,7 @@ public class MovieProposalService {
                     new MovieProposalInput(proposal.movieId(), description));
         }
 
-        //every proposal must point at a real catalogue row
+        // Every proposal must point at a real catalogue row.
         Map<Long, MovieEntity> moviesById = new HashMap<>();
 
         for (MovieProposalInput proposal : normalisedProposals) {
@@ -134,7 +132,6 @@ public class MovieProposalService {
                     movieService.requireMovie(proposal.movieId()));
         }
 
-        //getting the selected screening
         ScreeningEntity screening = screeningRepository.findById(screeningId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                         "Screening with id " + screeningId + " does not exist."));
@@ -152,11 +149,10 @@ public class MovieProposalService {
             throw new ConflictException("A voting session already exists for this screening.");
         }
 
-        // create and save the voting session
         MovieVotingSessionEntity votingSession =
                 movieVotingSessionRepository.save(new MovieVotingSessionEntity(screening));
 
-        // creating movie proposal entities in publication order
+        // The position keeps the publication order the administrator chose.
         List<MovieProposalEntity> movieProposals = new ArrayList<>(PROPOSALS_PER_SESSION);
 
         int position = 1;
@@ -174,8 +170,7 @@ public class MovieProposalService {
             position++;
         }
 
-        // saving all movie proposals; any failure here rolls back the session
-        // as well, because the whole method runs in one transaction
+        // One transaction: a failure here also rolls back the session.
         movieProposalRepository.saveAll(movieProposals);
 
         return new PublishedProposals(votingSession, movieProposals);
@@ -193,6 +188,11 @@ public class MovieProposalService {
                 .orElseThrow(() -> new ResourceNotFoundException(
                     "Voting session does not exist."));
 
+        if ("CLOSED".equals(votingSession.getStatus()))
+        {
+            throw new ConflictException("Voting session is already closed.");
+        }
+
         votingSession.close();
 
         return movieVotingSessionRepository.save(votingSession);
@@ -209,6 +209,11 @@ public class MovieProposalService {
             movieProposalRepository.findById(proposalId)
                 .orElseThrow(() -> new ResourceNotFoundException(
                     "Movie proposal does not exist."));
+
+        if ("REMOVED".equals(proposal.getStatus()))
+        {
+            throw new ConflictException("Movie proposal is already removed.");
+        }
 
         proposal.remove();
 

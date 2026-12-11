@@ -113,7 +113,7 @@ public class CreateMovieProposalsTests : BunitContext
 
         // The confirmation comes from the response, not from the form.
         string confirmation = cut.Find(".alert-success").TextContent;
-        Assert.Contains("15.06.2030", confirmation);
+        Assert.Contains("Sat 15 Jun", confirmation);
         Assert.Contains("19:30", confirmation);
         Assert.Contains("Auditorium 2", confirmation);
         Assert.Contains("Voting session #3", confirmation);
