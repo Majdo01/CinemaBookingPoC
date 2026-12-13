@@ -8,14 +8,6 @@ namespace CinemaClient.Tests;
 
 public class CreateMovieProposalsTests : BunitContext
 {
-    private const string ScreeningsJson =
-        """
-        [
-          {"id":5,"movieId":1,"movieTitle":"Dune: Part Two","startTime":"2030-06-15T19:30:00","room":"Auditorium 2"},
-          {"id":6,"movieId":2,"movieTitle":"Oppenheimer","startTime":"2030-06-15T22:00:00","room":"Auditorium 2"}
-        ]
-        """;
-
     private const string MoviesJson =
         """
         [
@@ -46,7 +38,6 @@ public class CreateMovieProposalsTests : BunitContext
 
     public CreateMovieProposalsTests()
     {
-        handler.ScreeningsJson = ScreeningsJson;
         handler.MoviesJson = MoviesJson;
 
         Services.AddSingleton<IHttpClientFactory>(
@@ -56,15 +47,12 @@ public class CreateMovieProposalsTests : BunitContext
     }
 
     [Fact]
-    public void FormShowsTheScreeningsAndTheCatalogueMoviesInThreeProposals()
+    public void FormShowsTheCatalogueMoviesInThreeProposals()
     {
         IRenderedComponent<CreateMovieProposals> cut = RenderPage();
 
-        // Two screenings plus the placeholder option.
-        Assert.Equal(3, cut.FindAll("#screening option").Count);
         Assert.Equal(3, cut.FindAll("fieldset").Count);
 
-        // Every proposal offers the placeholder plus the four catalogue movies.
         Assert.Equal(5, cut.FindAll("#movie-0 option").Count);
         Assert.Equal(5, cut.FindAll("#movie-2 option").Count);
 
@@ -74,7 +62,6 @@ public class CreateMovieProposalsTests : BunitContext
         Assert.Contains("Perfect Days", options);
         Assert.Contains("The Grand Budapest Hotel", options);
 
-        // There is no free-text movie title field any more.
         Assert.Empty(cut.FindAll("#title-0"));
     }
 
@@ -99,7 +86,8 @@ public class CreateMovieProposalsTests : BunitContext
         Assert.Equal("/api/voting-sessions", path);
 
         using JsonDocument json = JsonDocument.Parse(body!);
-        Assert.Equal(5, json.RootElement.GetProperty("screeningId").GetInt64());
+        Assert.Equal("2030-06-15T19:30", json.RootElement.GetProperty("startTime").GetString()!.Substring(0, 16));
+        Assert.Equal("Auditorium 2", json.RootElement.GetProperty("room").GetString());
 
         JsonElement proposals = json.RootElement.GetProperty("proposals");
         Assert.Equal(3, proposals.GetArrayLength());
@@ -108,10 +96,8 @@ public class CreateMovieProposalsTests : BunitContext
         Assert.Equal(2, proposals[1].GetProperty("movieId").GetInt64());
         Assert.Equal(3, proposals[2].GetProperty("movieId").GetInt64());
 
-        // Only the movie id is sent; titles come from the catalogue.
         Assert.False(proposals[0].TryGetProperty("movieTitle", out _));
 
-        // The confirmation comes from the response, not from the form.
         string confirmation = cut.Find(".alert-success").TextContent;
         Assert.Contains("Sat 15 Jun", confirmation);
         Assert.Contains("19:30", confirmation);
@@ -132,15 +118,13 @@ public class CreateMovieProposalsTests : BunitContext
     {
         IRenderedComponent<CreateMovieProposals> cut = RenderPage();
 
-        cut.Find("#screening").Change("5");
-        cut.Find("#movie-0").Change("1");
-        cut.Find("#description-0").Change("Paul and the Fremen.");
+        FillDateAndTime(cut);
+        cut.Find("#description-1").Change("The making of the bomb.");
 
         cut.Find("form").Submit();
 
         Assert.Equal(0, handler.PostCount);
         Assert.Contains("Proposal 2: choose a movie from the catalogue.", cut.Markup);
-        Assert.Contains("Proposal 3: choose a movie from the catalogue.", cut.Markup);
     }
 
     [Fact]
@@ -148,7 +132,7 @@ public class CreateMovieProposalsTests : BunitContext
     {
         IRenderedComponent<CreateMovieProposals> cut = RenderPage();
 
-        cut.Find("#screening").Change("5");
+        FillDateAndTime(cut);
         cut.Find("#movie-0").Change("1");
         cut.Find("#description-0").Change("Paul and the Fremen.");
         cut.Find("#movie-1").Change("1");
@@ -160,7 +144,7 @@ public class CreateMovieProposalsTests : BunitContext
 
         Assert.Equal(0, handler.PostCount);
         Assert.Contains(
-            "Each voting session must propose three different movies.",
+            "Each voting session must propose different movies.",
             cut.Markup);
     }
 
@@ -171,12 +155,9 @@ public class CreateMovieProposalsTests : BunitContext
 
         cut.Find("#movie-0").Change("1");
 
-        // "Dune: Part Two" (value 1) is already used by proposal 1, so it is
-        // disabled in both of the other proposals.
         Assert.True(cut.Find("#movie-1 option[value='1']").HasAttribute("disabled"));
         Assert.True(cut.Find("#movie-2 option[value='1']").HasAttribute("disabled"));
 
-        // A movie nobody selected is still available.
         Assert.False(cut.Find("#movie-1 option[value='2']").HasAttribute("disabled"));
     }
 
@@ -185,7 +166,7 @@ public class CreateMovieProposalsTests : BunitContext
     {
         IRenderedComponent<CreateMovieProposals> cut = RenderPage();
 
-        cut.Find("#screening").Change("5");
+        FillDateAndTime(cut);
         cut.Find("#movie-0").Change("1");
 
         cut.Find("form").Submit();
@@ -195,7 +176,7 @@ public class CreateMovieProposalsTests : BunitContext
     }
 
     [Fact]
-    public void PublishingWithoutAScreeningDoesNotCallTheApi()
+    public void PublishingWithoutADateDoesNotCallTheApi()
     {
         IRenderedComponent<CreateMovieProposals> cut = RenderPage();
 
@@ -203,7 +184,7 @@ public class CreateMovieProposalsTests : BunitContext
         cut.Find("form").Submit();
 
         Assert.Equal(0, handler.PostCount);
-        Assert.Contains("Please choose the screening date and time", cut.Markup);
+        Assert.Contains("Please choose the planned date", cut.Markup);
     }
 
     [Fact]
@@ -255,7 +236,7 @@ public class CreateMovieProposalsTests : BunitContext
     {
         handler.PostHandler = (_, _) => Task.FromResult(StubHttpHandler.Json(
             HttpStatusCode.Conflict,
-            """{"error":"A voting session already exists for this screening."}"""));
+            """{"error":"A voting session already exists for this planned screening slot."}"""));
 
         IRenderedComponent<CreateMovieProposals> cut = RenderPage();
 
@@ -265,7 +246,7 @@ public class CreateMovieProposalsTests : BunitContext
         cut.WaitForState(() => cut.FindAll(".alert-danger").Count == 1);
 
         Assert.Contains(
-            "A voting session already exists for this screening.",
+            "A voting session already exists for this planned screening slot.",
             cut.Find(".alert-danger").TextContent);
         Assert.Empty(cut.FindAll(".alert-success"));
     }
@@ -275,7 +256,7 @@ public class CreateMovieProposalsTests : BunitContext
     {
         handler.PostHandler = (_, _) => Task.FromResult(StubHttpHandler.Json(
             HttpStatusCode.NotFound,
-            """{"error":"Screening with id 5 does not exist."}"""));
+            """{"error":"The planned screening slot is no longer available."}"""));
 
         IRenderedComponent<CreateMovieProposals> cut = RenderPage();
 
@@ -285,7 +266,7 @@ public class CreateMovieProposalsTests : BunitContext
         cut.WaitForState(() => cut.FindAll(".alert-danger").Count == 1);
 
         Assert.Contains(
-            "Screening with id 5 does not exist.",
+            "The planned screening slot is no longer available.",
             cut.Find(".alert-danger").TextContent);
         Assert.Empty(cut.FindAll(".alert-success"));
     }
@@ -331,15 +312,20 @@ public class CreateMovieProposalsTests : BunitContext
         IRenderedComponent<CreateMovieProposals> cut =
             Render<CreateMovieProposals>();
 
-        cut.WaitForState(() => cut.FindAll("#screening option").Count > 1
-                               && cut.FindAll("#movie-0 option").Count > 1);
+        cut.WaitForState(() => cut.FindAll("#movie-0 option").Count > 1);
         return cut;
     }
 
     private static void FillProposals(IRenderedComponent<CreateMovieProposals> cut)
     {
-        cut.Find("#screening").Change("5");
+        FillDateAndTime(cut);
         FillProposalFields(cut);
+    }
+
+    private static void FillDateAndTime(IRenderedComponent<CreateMovieProposals> cut)
+    {
+        cut.Find("#plannedDate").Change("2030-06-15");
+        cut.Find("#plannedTime").Change("19:30");
     }
 
     private static void FillProposalFields(IRenderedComponent<CreateMovieProposals> cut)

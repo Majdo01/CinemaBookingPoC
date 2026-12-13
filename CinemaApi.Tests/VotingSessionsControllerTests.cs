@@ -28,7 +28,7 @@ public class VotingSessionsControllerTests
             NullLogger<VotingSessionsController>.Instance);
 
     private static CreateVotingSessionRequestDto ValidRequest() =>
-        new(5, new List<CreateMovieProposalDto?>
+        new("2030-06-15T19:30:00", "Auditorium 2", new List<CreateMovieProposalDto?>
         {
             new(1, "Paul and the Fremen."),
             new(2, "The making of the bomb."),
@@ -128,7 +128,8 @@ public class VotingSessionsControllerTests
         Assert.Equal("Perfect Days", proposals[2].GetProperty("movieTitle").GetString());
 
         Assert.Equal(1, service.Calls);
-        Assert.Equal(5, service.LastRequest!.ScreeningId);
+        Assert.Equal("2030-06-15T19:30:00", service.LastRequest!.StartTime);
+        Assert.Equal("Auditorium 2", service.LastRequest!.Room);
         Assert.Equal(3, service.LastRequest.Proposals.Count);
         Assert.Equal(1, service.LastRequest.Proposals[0].MovieId);
         Assert.Equal(2, service.LastRequest.Proposals[1].MovieId);
@@ -161,26 +162,26 @@ public class VotingSessionsControllerTests
         var controller = CreateController(service);
 
         IActionResult result = await controller.CreateVotingSession(
-            new CreateVotingSessionRequestDto(5, null),
+            new CreateVotingSessionRequestDto("2030-06-15T19:30:00", "Auditorium 2", null),
             CancellationToken.None);
 
         ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
         Assert.Equal(400, badRequest.StatusCode);
         Assert.Contains(
-            "three movie proposals",
+            "movie proposal",
             Serialize(badRequest.Value).GetProperty("error").GetString());
 
         Assert.Equal(0, service.Calls);
     }
 
     [Theory]
-    [InlineData(1)]
-    [InlineData(2)]
+    [InlineData(0)]
     [InlineData(4)]
-    public async Task CreateVotingSession_NotExactlyThreeProposals_Returns400(int count)
+    public async Task CreateVotingSession_NotBetweenOneAndThreeProposals_Returns400(int count)
     {
         var request = new CreateVotingSessionRequestDto(
-            5,
+            "2030-06-15T19:30:00",
+            "Auditorium 2",
             Enumerable.Range(1, count)
                 .Select(index => (CreateMovieProposalDto?)new CreateMovieProposalDto(
                     index, $"Description {index}"))
@@ -372,7 +373,7 @@ public class VotingSessionsControllerTests
         var controller = CreateController(service);
 
         IActionResult result = await controller.CreateVotingSession(
-            new CreateVotingSessionRequestDto(99, ValidRequest().Proposals),
+            new CreateVotingSessionRequestDto("2030-06-15T19:30:00", "Auditorium 2", ValidRequest().Proposals),
             CancellationToken.None);
 
         ObjectResult notFound = Assert.IsType<ObjectResult>(result);
@@ -389,7 +390,7 @@ public class VotingSessionsControllerTests
         {
             Handler = (_, _) => throw RpcError(
                 StatusCode.AlreadyExists,
-                "A voting session already exists for this screening.")
+                "A voting session already exists for this planned screening slot.")
         };
         var controller = CreateController(service);
 
@@ -400,7 +401,7 @@ public class VotingSessionsControllerTests
         ObjectResult conflict = Assert.IsType<ObjectResult>(result);
         Assert.Equal(409, conflict.StatusCode);
         Assert.Equal(
-            "A voting session already exists for this screening.",
+            "A voting session already exists for this planned screening slot.",
             Serialize(conflict.Value).GetProperty("error").GetString());
     }
 
@@ -518,5 +519,167 @@ public class VotingSessionsControllerTests
         Assert.Contains(
             "did not return the published voting session",
             Serialize(badGateway.Value).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task CreateScreeningFromWinner_ValidRequest_Returns201WithTheScreening()
+    {
+        var service = new FakeMovieProposalService
+        {
+            CreateScreeningHandler = (request, _) => Task.FromResult(
+                new CreateScreeningFromWinnerResponse
+                {
+                    Success = true,
+                    Message = "Screening created from the winning proposal.",
+                    Screening = new Screening
+                    {
+                        Id = 42,
+                        MovieId = 1,
+                        MovieTitle = "Dune: Part Two",
+                        StartTime = "2030-06-15T19:30:00",
+                        Room = "Auditorium 2"
+                    }
+                })
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CreateScreeningFromWinner(
+            7, CancellationToken.None);
+
+        var created = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(201, created.StatusCode);
+
+        JsonElement body = Serialize(created.Value);
+        Assert.Equal(42, body.GetProperty("id").GetInt64());
+        Assert.Equal(1, body.GetProperty("movieId").GetInt64());
+        Assert.Equal("Dune: Part Two", body.GetProperty("movieTitle").GetString());
+        Assert.Equal("2030-06-15T19:30:00", body.GetProperty("startTime").GetString());
+        Assert.Equal("Auditorium 2", body.GetProperty("room").GetString());
+
+        Assert.Equal(1, service.CreateScreeningCalls);
+        Assert.Equal(7, service.LastCreateScreeningRequest!.VotingSessionId);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public async Task CreateScreeningFromWinner_InvalidSessionId_Returns400(
+        long votingSessionId)
+    {
+        var service = new FakeMovieProposalService();
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CreateScreeningFromWinner(
+            votingSessionId, CancellationToken.None);
+
+        ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(400, badRequest.StatusCode);
+        Assert.Equal(0, service.CreateScreeningCalls);
+    }
+
+    [Fact]
+    public async Task CreateScreeningFromWinner_UnknownSession_Returns404()
+    {
+        var service = new FakeMovieProposalService
+        {
+            CreateScreeningHandler = (_, _) => throw RpcError(
+                StatusCode.NotFound, "Voting session does not exist.")
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CreateScreeningFromWinner(
+            99, CancellationToken.None);
+
+        ObjectResult notFound = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(404, notFound.StatusCode);
+        Assert.Equal(
+            "Voting session does not exist.",
+            Serialize(notFound.Value).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task CreateScreeningFromWinner_AlreadyCreated_Returns409()
+    {
+        var service = new FakeMovieProposalService
+        {
+            CreateScreeningHandler = (_, _) => throw RpcError(
+                StatusCode.FailedPrecondition,
+                "A screening has already been created for this voting session.")
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CreateScreeningFromWinner(
+            7, CancellationToken.None);
+
+        ObjectResult conflict = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(409, conflict.StatusCode);
+        Assert.Equal(
+            "A screening has already been created for this voting session.",
+            Serialize(conflict.Value).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task CreateScreeningFromWinner_UnavailableServer_Returns503()
+    {
+        var service = new FakeMovieProposalService
+        {
+            CreateScreeningHandler = (_, _) => throw RpcError(
+                StatusCode.Unavailable, "Error connecting to subchannel.")
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CreateScreeningFromWinner(
+            7, CancellationToken.None);
+
+        ObjectResult unavailable = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(503, unavailable.StatusCode);
+        Assert.Contains(
+            "unavailable",
+            Serialize(unavailable.Value).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task CreateScreeningFromWinner_UnsuccessfulResponse_Returns400()
+    {
+        var service = new FakeMovieProposalService
+        {
+            CreateScreeningHandler = (_, _) => Task.FromResult(
+                new CreateScreeningFromWinnerResponse
+                {
+                    Success = false,
+                    Message = "The voting session has no winning proposal."
+                })
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CreateScreeningFromWinner(
+            7, CancellationToken.None);
+
+        ObjectResult badRequest = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(400, badRequest.StatusCode);
+        Assert.Equal(
+            "The voting session has no winning proposal.",
+            Serialize(badRequest.Value).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task CreateScreeningFromWinner_ResponseWithoutScreening_Returns502()
+    {
+        var service = new FakeMovieProposalService
+        {
+            CreateScreeningHandler = (_, _) => Task.FromResult(
+                new CreateScreeningFromWinnerResponse
+                {
+                    Success = true,
+                    Message = "Screening created from the winning proposal."
+                })
+        };
+        var controller = CreateController(service);
+
+        IActionResult result = await controller.CreateScreeningFromWinner(
+            7, CancellationToken.None);
+
+        ObjectResult badGateway = Assert.IsType<ObjectResult>(result);
+        Assert.Equal(502, badGateway.StatusCode);
     }
 }

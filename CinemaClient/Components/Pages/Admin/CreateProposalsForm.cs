@@ -1,32 +1,86 @@
-﻿using System.ComponentModel.DataAnnotations;
+using System.ComponentModel.DataAnnotations;
 
 namespace CinemaClient.Components.Pages.Admin;
 
 public class CreateProposalsForm : IValidatableObject
 {
     public const int MaxProposals = 3;
-
-    // The database column and the API both limit a description to 255
-    // characters, so the page rejects an overlong value before sending it.
     public const int MaxTextLength = 255;
 
-    [Required(ErrorMessage = "Please choose the screening date and time for the voting session.")]
-    public long? ScreeningId { get; set; }
-    
+    [Required(ErrorMessage = "Please choose the planned date for the voting session.")]
+    public DateTime? DateValue { get; set; }
+
+    [Required(ErrorMessage = "Please choose the planned time for the voting session.")]
+    public string? Time { get; set; }
+
+    public string Room { get; set; } = "Auditorium 2";
+
     public List<MovieProposalInput> Proposals { get; set; } =
     [
         new MovieProposalInput(),
         new MovieProposalInput(),
         new MovieProposalInput()
     ];
-    
+
+    public string? StartTimeValue
+    {
+        get
+        {
+            if (DateValue is null || string.IsNullOrWhiteSpace(Time))
+            {
+                return null;
+            }
+
+            return DateValue.Value.ToString("yyyy-MM-dd") + "T" + Time;
+        }
+    }
+
     public IEnumerable<ValidationResult> Validate(ValidationContext validationContext)
     {
-        if (Proposals.Count != MaxProposals)
+        if (DateValue is null)
         {
             yield return new ValidationResult(
-                "Exactly three movie proposals are required.",
+                "Please choose the planned date for the voting session.",
+                new[] { nameof(DateValue) });
+        }
+
+        if (string.IsNullOrWhiteSpace(Time))
+        {
+            yield return new ValidationResult(
+                "Please choose the planned time for the voting session.",
+                new[] { nameof(Time) });
+        }
+
+        if (DateValue is not null && !string.IsNullOrWhiteSpace(Time)
+            && DateTime.TryParse(
+                DateValue.Value.ToString("yyyy-MM-dd") + "T" + Time,
+                out DateTime parsed))
+        {
+            if (parsed <= DateTime.Now.AddHours(24))
+            {
+                yield return new ValidationResult(
+                    "Voting must be published more than 24 hours before the planned screening.",
+                    new[] { nameof(DateValue) });
+            }
+        }
+
+        if (!string.Equals(Room, "Auditorium 2", StringComparison.OrdinalIgnoreCase))
+        {
+            yield return new ValidationResult(
+                "The cinema has only one screening room: Auditorium 2.",
+                new[] { nameof(Room) });
+        }
+
+        bool anyFilled = Proposals.Any(proposal =>
+            proposal.MovieId is not null
+            || !string.IsNullOrWhiteSpace(proposal.Description));
+
+        if (!anyFilled)
+        {
+            yield return new ValidationResult(
+                "At least one movie proposal is required.",
                 new[] { nameof(Proposals) });
+            yield break;
         }
 
         var selectedMovieIds = new HashSet<long>();
@@ -35,6 +89,14 @@ public class CreateProposalsForm : IValidatableObject
         for (int index = 0; index < Proposals.Count; index++)
         {
             MovieProposalInput proposal = Proposals[index];
+
+            bool filled = proposal.MovieId is not null
+                          || !string.IsNullOrWhiteSpace(proposal.Description);
+
+            if (!filled)
+            {
+                continue;
+            }
 
             if (proposal.MovieId is not { } movieId || movieId <= 0)
             {
@@ -45,13 +107,11 @@ public class CreateProposalsForm : IValidatableObject
             else if (!selectedMovieIds.Add(movieId) && !duplicateReported)
             {
                 yield return new ValidationResult(
-                    "Each voting session must propose three different movies.",
+                    "Each voting session must propose different movies.",
                     new[] { nameof(Proposals) });
                 duplicateReported = true;
             }
 
-            // The value that is sent is trimmed, so the check uses the trimmed
-            // value as well.
             string description = proposal.Description?.Trim() ?? string.Empty;
 
             if (description.Length == 0)
@@ -73,8 +133,6 @@ public class CreateProposalsForm : IValidatableObject
 
 public class MovieProposalInput
 {
-    /// <summary>The catalogue movie that is proposed.</summary>
     public long? MovieId { get; set; }
-
     public string? Description { get; set; }
 }

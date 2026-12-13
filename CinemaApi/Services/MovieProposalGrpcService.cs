@@ -50,5 +50,17 @@ public class MovieProposalGrpcService : IMovieProposalService
             .ResponseAsync;
     }
 
+    public async Task<CreateScreeningFromWinnerResponse> CreateScreeningFromWinnerAsync(
+        CreateScreeningFromWinnerRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        return await client
+            .CreateScreeningFromWinnerAsync(
+                request,
+                deadline: CallDeadline,
+                cancellationToken: cancellationToken)
+            .ResponseAsync;
+    }
+
     private static DateTime CallDeadline => DateTime.UtcNow.Add(CallTimeout);
 }

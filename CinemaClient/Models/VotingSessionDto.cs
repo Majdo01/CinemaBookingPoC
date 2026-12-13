@@ -10,6 +10,15 @@ public sealed class VotingSessionDto
     
     [JsonPropertyName("screeningId")]
     public long ScreeningId { get; set; }
+
+    [JsonPropertyName("winnerProposalId")]
+    public long WinnerProposalId { get; set; }
+
+    [JsonPropertyName("winnerMovieId")]
+    public long WinnerMovieId { get; set; }
+
+    [JsonPropertyName("winnerMovieTitle")]
+    public string WinnerMovieTitle { get; set; } = string.Empty;
     
     [JsonPropertyName("startTime")] 
     public string StartTime { get; set; } = string.Empty;

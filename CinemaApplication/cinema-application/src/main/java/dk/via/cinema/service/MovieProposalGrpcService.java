@@ -26,7 +26,7 @@ public class MovieProposalGrpcService
         LoggerFactory.getLogger(MovieProposalGrpcService.class);
 
     private static final String ALREADY_PUBLISHED_MESSAGE =
-        "A voting session already exists for this screening.";
+        "A voting session already exists for this planned screening slot.";
 
     private final MovieProposalService movieProposalService;
 
@@ -55,7 +55,8 @@ public class MovieProposalGrpcService
 
             MovieProposalService.PublishedProposals published =
                 movieProposalService.createAndPublishProposals(
-                    request.getScreeningId(),
+                    request.getStartTime(),
+                    request.getRoom(),
                     proposals);
 
             MovieVotingSessionEntity votingSession =
@@ -130,6 +131,18 @@ public class MovieProposalGrpcService
                     .setStatus(votingSession.getStatus())
                     .setVotingDeadline(
                         votingSession.getVotingDeadline().toString())
+                    .setWinnerProposalId(
+                        votingSession.getWinningProposalId() == null
+                            ? 0L
+                            : votingSession.getWinningProposalId())
+                    .setWinnerMovieId(
+                        votingSession.getWinningMovieId() == null
+                            ? 0L
+                            : votingSession.getWinningMovieId())
+                    .setWinnerMovieTitle(
+                        votingSession.getWinningMovieTitle() == null
+                            ? ""
+                            : votingSession.getWinningMovieTitle())
                     .build();
 
             responseObserver.onNext(response);
@@ -220,21 +233,81 @@ public class MovieProposalGrpcService
         }
     }
 
+    @Override
+    public void createScreeningFromWinner(
+        CreateScreeningFromWinnerRequest request,
+        StreamObserver<CreateScreeningFromWinnerResponse> responseObserver) {
+
+        try {
+            ScreeningEntity screening =
+                movieProposalService.createScreeningFromWinner(
+                    request.getVotingSessionId());
+
+            CreateScreeningFromWinnerResponse response =
+                CreateScreeningFromWinnerResponse.newBuilder()
+                    .setSuccess(true)
+                    .setMessage("Screening created from the winning proposal.")
+                    .setScreening(toProto(screening))
+                    .build();
+
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
+
+        } catch (InvalidRequestException exception) {
+
+            fail(responseObserver, Status.INVALID_ARGUMENT,
+                exception.getMessage());
+
+        } catch (ResourceNotFoundException exception) {
+
+            fail(responseObserver, Status.NOT_FOUND,
+                exception.getMessage());
+
+        } catch (ConflictException exception) {
+
+            fail(responseObserver, Status.FAILED_PRECONDITION,
+                exception.getMessage());
+
+        } catch (DataIntegrityViolationException exception) {
+
+            log.warn("Screening creation rejected by a database constraint",
+                exception);
+
+            fail(responseObserver, Status.ALREADY_EXISTS,
+                "A screening already exists for this planned screening slot.");
+
+        } catch (DataAccessResourceFailureException exception) {
+
+            log.error("Database unavailable", exception);
+
+            fail(responseObserver, Status.UNAVAILABLE,
+                "Database is unavailable.");
+
+        } catch (Exception exception) {
+
+            log.error("Creating a screening from the winning proposal failed",
+                exception);
+
+            fail(responseObserver, Status.INTERNAL,
+                "The screening could not be created.");
+        }
+    }
+
     private static PublishedVotingSession toProto(
         MovieProposalService.PublishedProposals published) {
 
         MovieVotingSessionEntity votingSession =
             published.votingSession();
 
-        ScreeningEntity screening =
-            votingSession.getScreening();
-
         PublishedVotingSession.Builder builder =
             PublishedVotingSession.newBuilder()
                 .setVotingSessionId(votingSession.getId())
-                .setScreeningId(screening.getId())
-                .setStartTime(screening.getStartTime().toString())
-                .setRoom(screening.getRoom())
+                .setScreeningId(
+                    votingSession.getScreeningId() == null
+                        ? 0L : votingSession.getScreeningId())
+                .setStartTime(
+                    votingSession.getPlannedStartTime().toString())
+                .setRoom(votingSession.getRoom())
                 .setStatus(votingSession.getStatus())
                 .setVotingDeadline(
                     votingSession.getVotingDeadline().toString());
@@ -257,6 +330,20 @@ public class MovieProposalGrpcService
         }
 
         return builder.build();
+    }
+
+    private static dk.via.cinema.grpc.Screening toProto(
+        ScreeningEntity entity) {
+
+        Long movieId = entity.getMovieId();
+
+        return dk.via.cinema.grpc.Screening.newBuilder()
+            .setId(entity.getId() == null ? 0L : entity.getId())
+            .setMovieTitle(entity.getMovieTitle())
+            .setStartTime(entity.getStartTime().toString())
+            .setRoom(entity.getRoom())
+            .setMovieId(movieId == null ? 0L : movieId)
+            .build();
     }
 
     private static void fail(

@@ -9,6 +9,7 @@ import dk.via.cinema.exception.InvalidRequestException;
 import dk.via.cinema.exception.ResourceNotFoundException;
 import dk.via.cinema.repository.MovieProposalRepository;
 import dk.via.cinema.repository.MovieVotingSessionRepository;
+import dk.via.cinema.repository.MovieVoteRepository;
 import dk.via.cinema.repository.ScreeningRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
@@ -51,9 +53,17 @@ class MovieProposalServiceTest {
     private ScreeningRepository screeningRepository;
 
     @Mock
+    private MovieVoteRepository movieVoteRepository;
+
+    @Mock
     private MovieService movieService;
 
+    @Mock
+    private ScreeningSlotLock screeningSlotLock;
+
     private MovieProposalService movieProposalService;
+
+    private static final String SLOT = "2026-12-05T21:00:00";
 
     @BeforeEach
     void setUp() {
@@ -66,7 +76,9 @@ class MovieProposalServiceTest {
             movieProposalRepository,
             movieVotingSessionRepository,
             screeningRepository,
+            movieVoteRepository,
             movieService,
+            screeningSlotLock,
             clock);
     }
 
@@ -77,15 +89,14 @@ class MovieProposalServiceTest {
 
         MovieProposalService.PublishedProposals published =
                 movieProposalService.createAndPublishProposals(
-                        10L, threeProposals());
+                        SLOT, "Auditorium 2", threeProposals());
 
         assertEquals(3L, published.votingSession().getId());
         assertEquals("OPEN", published.votingSession().getStatus());
-        assertEquals(10L, published.votingSession().getScreening().getId());
+        assertNull(published.votingSession().getScreening());
 
         assertEquals(3, published.proposals().size());
 
-        // The titles come from the catalogue, not from the request.
         assertEquals(1L, published.proposals().get(0).getMovieId());
         assertEquals("Dune: Part Two", published.proposals().get(0).getMovieTitle());
         assertEquals("Paul and the Fremen.",
@@ -117,42 +128,39 @@ class MovieProposalServiceTest {
     }
 
     @Test
-    void createAndPublishProposalsAllowsASecondScreeningWhileAnotherSessionIsOpen() {
+    void createAndPublishProposalsAllowsSeveralSessionsInDifferentSlots() {
         when(movieService.requireMovie(1L)).thenReturn(movie(1L, "Dune: Part Two"));
         when(movieService.requireMovie(2L)).thenReturn(movie(2L, "Oppenheimer"));
         when(movieService.requireMovie(3L)).thenReturn(movie(3L, "Perfect Days"));
-        when(screeningRepository.findById(10L))
-                .thenReturn(Optional.of(screening(10L)));
-        when(screeningRepository.findById(11L))
-                .thenReturn(Optional.of(screening(11L)));
-        when(movieVotingSessionRepository.existsByScreening_Id(10L))
+        when(movieVotingSessionRepository.existsByPlannedStartTimeAndRoom(
+                LocalDateTime.parse(SLOT), "Auditorium 2"))
                 .thenReturn(false);
-        when(movieVotingSessionRepository.existsByScreening_Id(11L))
+        when(movieVotingSessionRepository.existsByPlannedStartTimeAndRoom(
+                LocalDateTime.parse("2026-12-06T21:00:00"), "Auditorium 2"))
                 .thenReturn(false);
         when(movieVotingSessionRepository.save(any(MovieVotingSessionEntity.class)))
                 .thenAnswer(invocation -> invocation.getArgument(0));
         when(movieProposalRepository.saveAll(anyList()))
                 .thenAnswer(invocation -> invocation.getArgument(0));
 
-        movieProposalService.createAndPublishProposals(10L, threeProposals());
-        movieProposalService.createAndPublishProposals(11L, threeProposals());
+        movieProposalService.createAndPublishProposals(SLOT, "Auditorium 2", threeProposals());
+        movieProposalService.createAndPublishProposals(
+                "2026-12-06T21:00:00", "Auditorium 2", threeProposals());
 
-        // Two different screening slots both keep an OPEN session: there is no
-        // global "only one open session" rule any more.
         verify(movieVotingSessionRepository, org.mockito.Mockito.times(2))
                 .save(any(MovieVotingSessionEntity.class));
     }
 
     @Test
     void createAndPublishProposalsRejectsFewerThanThreeProposals() {
+        // "Maximum three" still means at least one; one proposal is valid.
+        // Zero proposals is rejected.
         InvalidRequestException exception = assertThrows(
                 InvalidRequestException.class,
                 () -> movieProposalService.createAndPublishProposals(
-                        10L,
-                        List.of(new MovieProposalService.MovieProposalInput(
-                                1L, "Paul and the Fremen."))));
+                        SLOT, "Auditorium 2", List.of()));
 
-        assertEquals("Exactly three movie proposals are required.",
+        assertEquals("At least one movie proposal is required.",
                 exception.getMessage());
 
         verifyNoInteractions(screeningRepository, movieVotingSessionRepository,
@@ -164,14 +172,14 @@ class MovieProposalServiceTest {
         InvalidRequestException exception = assertThrows(
                 InvalidRequestException.class,
                 () -> movieProposalService.createAndPublishProposals(
-                        10L,
+                        SLOT, "Auditorium 2",
                         List.of(
                                 new MovieProposalService.MovieProposalInput(1L, "a"),
                                 new MovieProposalService.MovieProposalInput(2L, "b"),
                                 new MovieProposalService.MovieProposalInput(3L, "c"),
                                 new MovieProposalService.MovieProposalInput(4L, "d"))));
 
-        assertEquals("Exactly three movie proposals are required.",
+        assertEquals("No more than three movie proposals are allowed.",
                 exception.getMessage());
 
         verifyNoInteractions(screeningRepository, movieVotingSessionRepository,
@@ -182,9 +190,10 @@ class MovieProposalServiceTest {
     void createAndPublishProposalsRejectsANullProposalList() {
         InvalidRequestException exception = assertThrows(
                 InvalidRequestException.class,
-                () -> movieProposalService.createAndPublishProposals(10L, null));
+                () -> movieProposalService.createAndPublishProposals(
+                        SLOT, "Auditorium 2", null));
 
-        assertEquals("Exactly three movie proposals are required.",
+        assertEquals("At least one movie proposal is required.",
                 exception.getMessage());
 
         verifyNoInteractions(screeningRepository, movieVotingSessionRepository,
@@ -196,7 +205,7 @@ class MovieProposalServiceTest {
         InvalidRequestException exception = assertThrows(
                 InvalidRequestException.class,
                 () -> movieProposalService.createAndPublishProposals(
-                        10L,
+                        SLOT, "Auditorium 2",
                         List.of(
                                 new MovieProposalService.MovieProposalInput(null, "a"),
                                 new MovieProposalService.MovieProposalInput(2L, "b"),
@@ -214,7 +223,7 @@ class MovieProposalServiceTest {
         InvalidRequestException exception = assertThrows(
                 InvalidRequestException.class,
                 () -> movieProposalService.createAndPublishProposals(
-                        10L,
+                        SLOT, "Auditorium 2",
                         List.of(
                                 new MovieProposalService.MovieProposalInput(1L, "a"),
                                 new MovieProposalService.MovieProposalInput(1L, "b"),
@@ -237,7 +246,7 @@ class MovieProposalServiceTest {
         InvalidRequestException exception = assertThrows(
                 InvalidRequestException.class,
                 () -> movieProposalService.createAndPublishProposals(
-                        10L,
+                        SLOT, "Auditorium 2",
                         List.of(
                                 new MovieProposalService.MovieProposalInput(1L, "a"),
                                 new MovieProposalService.MovieProposalInput(2L, "b"),
@@ -255,7 +264,7 @@ class MovieProposalServiceTest {
         InvalidRequestException exception = assertThrows(
                 InvalidRequestException.class,
                 () -> movieProposalService.createAndPublishProposals(
-                        10L,
+                        SLOT, "Auditorium 2",
                         List.of(
                                 new MovieProposalService.MovieProposalInput(1L, " "),
                                 new MovieProposalService.MovieProposalInput(2L, "b"),
@@ -275,7 +284,8 @@ class MovieProposalServiceTest {
 
         InvalidRequestException exception = assertThrows(
                 InvalidRequestException.class,
-                () -> movieProposalService.createAndPublishProposals(10L, proposals));
+                () -> movieProposalService.createAndPublishProposals(
+                        SLOT, "Auditorium 2", proposals));
 
         assertEquals("Movie proposal cannot be empty.", exception.getMessage());
 
@@ -288,7 +298,7 @@ class MovieProposalServiceTest {
         InvalidRequestException exception = assertThrows(
                 InvalidRequestException.class,
                 () -> movieProposalService.createAndPublishProposals(
-                        10L,
+                        SLOT, "Auditorium 2",
                         List.of(
                                 new MovieProposalService.MovieProposalInput(
                                         1L, "a".repeat(256)),
@@ -309,7 +319,7 @@ class MovieProposalServiceTest {
 
         MovieProposalService.PublishedProposals published =
                 movieProposalService.createAndPublishProposals(
-                        10L,
+                        SLOT, "Auditorium 2",
                         List.of(
                                 new MovieProposalService.MovieProposalInput(
                                         1L, "a".repeat(255)),
@@ -320,18 +330,18 @@ class MovieProposalServiceTest {
     }
 
     @Test
-    void createAndPublishProposalsReportsAnUnknownScreening() {
+    void createAndPublishProposalsRejectsAPastPlannedTime() {
         when(movieService.requireMovie(1L)).thenReturn(movie(1L, "Dune: Part Two"));
         when(movieService.requireMovie(2L)).thenReturn(movie(2L, "Oppenheimer"));
         when(movieService.requireMovie(3L)).thenReturn(movie(3L, "Perfect Days"));
-        when(screeningRepository.findById(99L)).thenReturn(Optional.empty());
 
-        ResourceNotFoundException exception = assertThrows(
-                ResourceNotFoundException.class,
+        InvalidRequestException exception = assertThrows(
+                InvalidRequestException.class,
                 () -> movieProposalService.createAndPublishProposals(
-                        99L, threeProposals()));
+                        "2025-12-31T21:00:00", "Auditorium 2", threeProposals()));
 
-        assertEquals("Screening with id 99 does not exist.",
+        assertEquals(
+                "Voting must be published more than 24 hours before the planned screening.",
                 exception.getMessage());
 
         verify(movieVotingSessionRepository, never())
@@ -340,21 +350,19 @@ class MovieProposalServiceTest {
     }
 
     @Test
-    void createAndPublishProposalsRejectsASecondSessionForTheSameScreening() {
-        when(movieService.requireMovie(1L)).thenReturn(movie(1L, "Dune: Part Two"));
-        when(movieService.requireMovie(2L)).thenReturn(movie(2L, "Oppenheimer"));
-        when(movieService.requireMovie(3L)).thenReturn(movie(3L, "Perfect Days"));
-        when(screeningRepository.findById(10L))
-                .thenReturn(Optional.of(screening(10L)));
-        when(movieVotingSessionRepository.existsByScreening_Id(10L))
+    void createAndPublishProposalsRejectsADuplicatePlannedSlot() {
+        stubMovies();
+        when(movieVotingSessionRepository.existsByPlannedStartTimeAndRoom(
+                LocalDateTime.parse(SLOT), "Auditorium 2"))
                 .thenReturn(true);
 
         ConflictException exception = assertThrows(
                 ConflictException.class,
                 () -> movieProposalService.createAndPublishProposals(
-                        10L, threeProposals()));
+                        SLOT, "Auditorium 2", threeProposals()));
 
-        assertEquals("A voting session already exists for this screening.",
+        assertEquals(
+                "A voting session already exists for this planned screening slot.",
                 exception.getMessage());
 
         verify(movieVotingSessionRepository, never())
@@ -365,9 +373,8 @@ class MovieProposalServiceTest {
     @Test
     void createAndPublishProposalsPropagatesAFailureWhileTheProposalsAreSaved() {
         stubMovies();
-        when(screeningRepository.findById(10L))
-                .thenReturn(Optional.of(screening(10L)));
-        when(movieVotingSessionRepository.existsByScreening_Id(10L))
+        when(movieVotingSessionRepository.existsByPlannedStartTimeAndRoom(
+                LocalDateTime.parse(SLOT), "Auditorium 2"))
                 .thenReturn(false);
         when(movieVotingSessionRepository.save(any(MovieVotingSessionEntity.class)))
                 .thenAnswer(invocation -> {
@@ -380,19 +387,17 @@ class MovieProposalServiceTest {
                         "duplicate key value violates unique constraint "
                                 + "\"uq_movie_proposals_session_position\""));
 
-        // The exception leaves @Transactional, so Spring rolls back the session
-        // insert together with the proposals: nothing is written.
         assertThrows(
                 DataIntegrityViolationException.class,
                 () -> movieProposalService.createAndPublishProposals(
-                        10L, threeProposals()));
+                        SLOT, "Auditorium 2", threeProposals()));
     }
 
     @Test
     void closeVotingSessionClosesAnOpenSessionAndStoresIt() {
         MovieVotingSessionEntity session = openSession(7L);
 
-        when(movieVotingSessionRepository.findById(7L))
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
                 .thenReturn(Optional.of(session));
         when(movieVotingSessionRepository.save(session))
                 .thenAnswer(invocation -> invocation.getArgument(0));
@@ -404,8 +409,6 @@ class MovieProposalServiceTest {
         assertEquals("CLOSED", closed.getStatus());
         assertEquals("CLOSED", session.getStatus());
 
-        // The same entity is returned by the repository, so the endpoint
-        // answers with the status that was really stored.
         verify(movieVotingSessionRepository).save(session);
     }
 
@@ -430,7 +433,7 @@ class MovieProposalServiceTest {
 
     @Test
     void closeVotingSessionReportsAnUnknownSession() {
-        when(movieVotingSessionRepository.findById(99L))
+        when(movieVotingSessionRepository.findByIdForUpdate(99L))
                 .thenReturn(Optional.empty());
 
         ResourceNotFoundException exception = assertThrows(
@@ -448,7 +451,7 @@ class MovieProposalServiceTest {
         MovieVotingSessionEntity session = openSession(7L);
         session.close();
 
-        when(movieVotingSessionRepository.findById(7L))
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
                 .thenReturn(Optional.of(session));
 
         ConflictException exception = assertThrows(
@@ -463,8 +466,162 @@ class MovieProposalServiceTest {
     }
 
     @Test
+    void closeVotingSessionStoresTheWinningProposal() {
+        MovieVotingSessionEntity session = openSession(7L);
+        MovieProposalEntity winner = openProposal(100L, session, 1);
+
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(session));
+        when(movieProposalRepository.findByVotingSession_IdOrderByPositionAsc(7L))
+                .thenReturn(List.of(winner));
+        when(movieVoteRepository.countByMovieProposal_Id(100L)).thenReturn(2L);
+        when(movieVotingSessionRepository.save(session))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        MovieVotingSessionEntity closed =
+                movieProposalService.closeVotingSession(7L);
+
+        assertEquals(100L, closed.getWinningProposalId());
+        assertEquals("CLOSED", closed.getStatus());
+    }
+
+    @Test
+    void closeVotingSessionBreaksTiesByLowestPosition() {
+        MovieVotingSessionEntity session = openSession(7L);
+        MovieProposalEntity first = openProposal(100L, session, 1);
+        MovieProposalEntity second = openProposal(101L, session, 2);
+
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(session));
+        when(movieProposalRepository.findByVotingSession_IdOrderByPositionAsc(7L))
+                .thenReturn(List.of(first, second));
+        when(movieVoteRepository.countByMovieProposal_Id(100L)).thenReturn(1L);
+        when(movieVoteRepository.countByMovieProposal_Id(101L)).thenReturn(1L);
+        when(movieVotingSessionRepository.save(session))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        MovieVotingSessionEntity closed =
+                movieProposalService.closeVotingSession(7L);
+
+        assertEquals(100L, closed.getWinningProposalId());
+    }
+
+    @Test
+    void closeVotingSessionLeavesNoWinnerWhenNobodyVoted() {
+        MovieVotingSessionEntity session = openSession(7L);
+        MovieProposalEntity proposal = openProposal(100L, session, 1);
+
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(session));
+        when(movieProposalRepository.findByVotingSession_IdOrderByPositionAsc(7L))
+                .thenReturn(List.of(proposal));
+        when(movieVoteRepository.countByMovieProposal_Id(100L)).thenReturn(0L);
+        when(movieVotingSessionRepository.save(session))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        MovieVotingSessionEntity closed =
+                movieProposalService.closeVotingSession(7L);
+
+        assertNull(closed.getWinningProposalId());
+    }
+
+    @Test
+    void createScreeningFromWinnerRequiresAClosedSession() {
+        MovieVotingSessionEntity session = openSession(7L);
+
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(session));
+
+        ConflictException exception = assertThrows(
+                ConflictException.class,
+                () -> movieProposalService.createScreeningFromWinner(7L));
+
+        assertEquals(
+                "Voting must be closed before a screening can be created.",
+                exception.getMessage());
+
+        verify(screeningRepository, never()).save(any(ScreeningEntity.class));
+    }
+
+    @Test
+    void createScreeningFromWinnerRejectsADuplicateScreening() {
+        MovieVotingSessionEntity session = openSession(7L);
+        session.close();
+        session.determineWinner(openProposal(100L, session, 1));
+        session.linkScreening(screening(42L));
+
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(session));
+
+        ConflictException exception = assertThrows(
+                ConflictException.class,
+                () -> movieProposalService.createScreeningFromWinner(7L));
+
+        assertEquals(
+                "A screening has already been created for this voting session.",
+                exception.getMessage());
+
+        verify(screeningRepository, never()).save(any(ScreeningEntity.class));
+    }
+
+    @Test
+    void createScreeningFromWinnerCreatesTheScreeningFromTheWinner() {
+        MovieVotingSessionEntity session = openSession(7L);
+        MovieProposalEntity winner = openProposal(100L, session, 1);
+        session.close();
+        session.determineWinner(winner);
+
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(session));
+        when(screeningRepository.existsByStartTimeAndRoom(
+                LocalDateTime.parse(SLOT), "Auditorium 2"))
+                .thenReturn(false);
+        when(screeningRepository.save(any(ScreeningEntity.class)))
+                .thenAnswer(invocation -> {
+                    ScreeningEntity saved = invocation.getArgument(0);
+                    ReflectionTestUtils.setField(saved, "id", 42L);
+                    return saved;
+                });
+        when(movieVotingSessionRepository.save(session))
+                .thenAnswer(invocation -> invocation.getArgument(0));
+
+        ScreeningEntity screening =
+                movieProposalService.createScreeningFromWinner(7L);
+
+        assertEquals(42L, screening.getId());
+        assertEquals("Dune: Part Two", screening.getMovieTitle());
+        assertEquals(LocalDateTime.parse(SLOT), screening.getStartTime());
+        assertEquals("Auditorium 2", screening.getRoom());
+
+        assertEquals(42L, session.getScreening().getId());
+    }
+
+    @Test
+    void createScreeningFromWinnerRejectsADuplicateSlot() {
+        MovieVotingSessionEntity session = openSession(7L);
+        MovieProposalEntity winner = openProposal(100L, session, 1);
+        session.close();
+        session.determineWinner(winner);
+
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(session));
+        when(screeningRepository.existsByStartTimeAndRoom(
+                LocalDateTime.parse(SLOT), "Auditorium 2"))
+                .thenReturn(true);
+
+        ConflictException exception = assertThrows(
+                ConflictException.class,
+                () -> movieProposalService.createScreeningFromWinner(7L));
+
+        assertEquals("The selected time is already booked.",
+                exception.getMessage());
+
+        verify(screeningRepository, never()).save(any(ScreeningEntity.class));
+    }
+
+    @Test
     void removeMovieProposalMarksTheProposalRemovedAndStoresIt() {
-        MovieProposalEntity proposal = openProposal(42L);
+        MovieProposalEntity proposal = openProposal(42L, openSession(7L), 1);
 
         when(movieProposalRepository.findById(42L))
                 .thenReturn(Optional.of(proposal));
@@ -518,7 +675,7 @@ class MovieProposalServiceTest {
 
     @Test
     void removeMovieProposalRejectsAProposalThatIsAlreadyRemoved() {
-        MovieProposalEntity proposal = openProposal(42L);
+        MovieProposalEntity proposal = openProposal(42L, openSession(7L), 1);
         proposal.remove();
 
         when(movieProposalRepository.findById(42L))
@@ -535,21 +692,110 @@ class MovieProposalServiceTest {
                 .save(any(MovieProposalEntity.class));
     }
 
+    @Test
+    void closeExpiredSessionsStoresTheWinnerAndTheClosedStatus() {
+        MovieVotingSessionEntity session = new MovieVotingSessionEntity(
+                LocalDateTime.parse("2026-01-01T20:00:00"), "Auditorium 2");
+        ReflectionTestUtils.setField(session, "id", 7L);
+
+        MovieProposalEntity winner = openProposal(100L, session, 1);
+
+        when(movieVotingSessionRepository
+                .findIdsByStatusAndVotingDeadlineLessThanEqual(
+                        org.mockito.ArgumentMatchers.eq("OPEN"),
+                        any(LocalDateTime.class)))
+                .thenReturn(List.of(7L));
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(session));
+        when(movieProposalRepository
+                .findByVotingSession_IdOrderByPositionAsc(7L))
+                .thenReturn(List.of(winner));
+        when(movieVoteRepository.countByMovieProposal_Id(100L))
+                .thenReturn(3L);
+        when(movieVotingSessionRepository.save(session))
+                .thenReturn(session);
+
+        movieProposalService.closeExpiredSessions();
+
+        assertEquals("CLOSED", session.getStatus());
+        assertEquals(100L, session.getWinningProposalId());
+        verify(movieVotingSessionRepository).save(session);
+    }
+
+    @Test
+    void createScreeningFromWinnerClosesAnExpiredSessionFirst() {
+        MovieVotingSessionEntity session = new MovieVotingSessionEntity(
+                LocalDateTime.parse("2026-01-01T20:00:00"), "Auditorium 2");
+        ReflectionTestUtils.setField(session, "id", 7L);
+
+        MovieProposalEntity winner = openProposal(100L, session, 1);
+
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(session));
+        when(movieProposalRepository
+                .findByVotingSession_IdOrderByPositionAsc(7L))
+                .thenReturn(List.of(winner));
+        when(movieVoteRepository.countByMovieProposal_Id(100L))
+                .thenReturn(2L);
+        when(movieVotingSessionRepository.save(session))
+                .thenReturn(session);
+        when(screeningRepository.existsByStartTimeAndRoom(
+                session.getPlannedStartTime(), "Auditorium 2"))
+                .thenReturn(false);
+        when(screeningRepository.save(any(ScreeningEntity.class)))
+                .thenAnswer(invocation -> {
+                    ScreeningEntity saved = invocation.getArgument(0);
+                    ReflectionTestUtils.setField(saved, "id", 42L);
+                    return saved;
+                });
+
+        ScreeningEntity screening =
+                movieProposalService.createScreeningFromWinner(7L);
+
+        assertEquals("CLOSED", session.getStatus());
+        assertEquals(100L, session.getWinningProposalId());
+        assertEquals(42L, screening.getId());
+        assertEquals("Dune: Part Two", screening.getMovieTitle());
+    }
+
+    @Test
+    void removeMovieProposalFromAClosedSessionIsRejected() {
+        MovieVotingSessionEntity session = openSession(7L);
+        session.close();
+
+        MovieProposalEntity proposal = openProposal(42L, session, 1);
+
+        when(movieProposalRepository.findById(42L))
+                .thenReturn(Optional.of(proposal));
+
+        ConflictException exception = assertThrows(
+                ConflictException.class,
+                () -> movieProposalService.removeMovieProposal(42L));
+
+        assertEquals(
+                "A proposal cannot be removed after voting has closed.",
+                exception.getMessage());
+
+        verify(movieProposalRepository, never())
+                .save(any(MovieProposalEntity.class));
+    }
+
     private static MovieVotingSessionEntity openSession(long id) {
         MovieVotingSessionEntity session = new MovieVotingSessionEntity(
-                screening(10L));
+                LocalDateTime.parse(SLOT), "Auditorium 2");
 
         ReflectionTestUtils.setField(session, "id", id);
 
         return session;
     }
 
-    private static MovieProposalEntity openProposal(long id) {
+    private static MovieProposalEntity openProposal(
+            long id, MovieVotingSessionEntity session, int position) {
         MovieProposalEntity proposal = new MovieProposalEntity(
-                openSession(7L),
+                session,
                 movie(1L, "Dune: Part Two"),
                 "Paul and the Fremen.",
-                1);
+                position);
 
         ReflectionTestUtils.setField(proposal, "id", id);
 
@@ -566,9 +812,8 @@ class MovieProposalServiceTest {
     }
 
     private void stubSuccessfulSave() {
-        when(screeningRepository.findById(10L))
-                .thenReturn(Optional.of(screening(10L)));
-        when(movieVotingSessionRepository.existsByScreening_Id(10L))
+        when(movieVotingSessionRepository.existsByPlannedStartTimeAndRoom(
+                LocalDateTime.parse(SLOT), "Auditorium 2"))
                 .thenReturn(false);
 
         when(movieVotingSessionRepository.save(any(MovieVotingSessionEntity.class)))
@@ -612,12 +857,17 @@ class MovieProposalServiceTest {
     private static ScreeningEntity screening(long id) {
         ScreeningEntity screening = new ScreeningEntity(
                 "Dune: Part Two",
-                LocalDateTime.of(2026, 12, 5, 21, 0),
+                LocalDateTime.parse(SLOT),
                 "Auditorium 2");
 
         ReflectionTestUtils.setField(screening, "id", id);
         assertNotNull(screening.getId());
 
         return screening;
+    }
+
+    // Helper used by tie test: set the movie on a proposal.
+    private static void setMovie(MovieProposalEntity proposal, MovieEntity movie) {
+        // MovieProposalEntity stores movie via constructor only; already set.
     }
 }

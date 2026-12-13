@@ -42,19 +42,22 @@ public class ScreeningService {
   private final ReservationRepository reservationRepository;
   private final Clock clock;
   private final MovieVotingSessionRepository movieVotingSessionRepository;
+  private final ScreeningSlotLock screeningSlotLock;
 
   public ScreeningService(
       ScreeningRepository screeningRepository,
       MovieService movieService,
       ReservationRepository reservationRepository,
       Clock clock,
-      MovieVotingSessionRepository movieVotingSessionRepository) {
+      MovieVotingSessionRepository movieVotingSessionRepository,
+      ScreeningSlotLock screeningSlotLock) {
 
     this.screeningRepository = screeningRepository;
     this.movieService = movieService;
     this.reservationRepository = reservationRepository;
     this.clock = clock;
     this.movieVotingSessionRepository = movieVotingSessionRepository;
+    this.screeningSlotLock = screeningSlotLock;
   }
 
   public List<ScreeningEntity> listScreenings() {
@@ -117,10 +120,21 @@ public class ScreeningService {
           "Screening must be in the future.");
     }
 
+    // The same lock is used when a voting session is published for a slot, so
+    // a manual screening and an open voting session cannot both take it.
+    screeningSlotLock.lock(startTime, AUDITORIUM_NAME);
+
     if (screeningRepository.existsByStartTimeAndRoom(
         startTime, AUDITORIUM_NAME)) {
       throw new ConflictException(
           "The selected time is already booked.");
+    }
+
+    if (movieVotingSessionRepository
+        .existsByPlannedStartTimeAndRoomAndStatus(
+            startTime, AUDITORIUM_NAME, "OPEN")) {
+      throw new ConflictException(
+          "An open voting session is planned for this screening slot.");
     }
 
     return screeningRepository.save(
@@ -214,10 +228,25 @@ public class ScreeningService {
           "Screening has existing reservations.");
     }
 
-    if (movieVotingSessionRepository.existsByScreening_Id(screeningId)) {
+    // A screening that came from voting already has a CLOSED voting session;
+    // cancelling it is allowed. Only an OPEN session blocks cancellation,
+    // because students could still be voting for its slot.
+    var votingSession = movieVotingSessionRepository
+        .findByScreening_Id(screeningId);
+
+    if (votingSession.isPresent()
+        && !votingSession.get().isClosed()) {
       throw new ConflictException(
-          "Screening has an associated voting session.");
+          "Screening has an open voting session.");
     }
+
+    // Keep the voting session, its proposals, votes and winner. Only the link
+    // to the cancelled screening is cleared; V12 also enforces this at the
+    // database level with ON DELETE SET NULL.
+    votingSession.ifPresent(session -> {
+      session.unlinkScreening();
+      movieVotingSessionRepository.save(session);
+    });
 
     screeningRepository.delete(screening);
   }

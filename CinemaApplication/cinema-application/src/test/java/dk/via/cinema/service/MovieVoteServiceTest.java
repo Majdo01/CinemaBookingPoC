@@ -70,7 +70,7 @@ class MovieVoteServiceTest {
         MovieVotingSessionEntity evening = session(2L, 20);
 
         when(movieVotingSessionRepository
-                .findByStatusOrderByScreening_StartTimeAsc("OPEN"))
+                .findByStatusOrderByPlannedStartTimeAsc("OPEN"))
                 .thenReturn(List.of(afternoon, evening));
 
         when(movieVotingSessionRepository.existsById(1L)).thenReturn(true);
@@ -108,7 +108,7 @@ class MovieVoteServiceTest {
     @Test
     void getOpenMovieProposalsWithoutAnOpenSessionReportsNotFound() {
         when(movieVotingSessionRepository
-                .findByStatusOrderByScreening_StartTimeAsc("OPEN"))
+                .findByStatusOrderByPlannedStartTimeAsc("OPEN"))
                 .thenReturn(List.of());
 
         ResourceNotFoundException exception = assertThrows(
@@ -152,14 +152,9 @@ class MovieVoteServiceTest {
     }
 
     private static MovieVotingSessionEntity session(long id, int hour) {
-        ScreeningEntity screening = new ScreeningEntity(
-                "Dune: Part Two",
+        MovieVotingSessionEntity session = new MovieVotingSessionEntity(
                 LocalDateTime.of(2026, 12, 12, hour, 0),
                 "Auditorium 2");
-
-        ReflectionTestUtils.setField(screening, "id", id);
-
-        MovieVotingSessionEntity session = new MovieVotingSessionEntity(screening);
         ReflectionTestUtils.setField(session, "id", id);
 
         return session;

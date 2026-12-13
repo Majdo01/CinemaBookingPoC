@@ -4,15 +4,18 @@ namespace CinemaApi.Validation;
 
 /// <summary>
 /// The request body must be present.
-/// The screening ID must be greater than zero.
-/// Exactly three movie proposals must be provided.
+/// The planned start time must be a valid ISO-8601 local date-time more than
+/// 24 hours in the future.
+/// The room must be the only screening room of the cinema.
+/// Between one and three movie proposals must be provided.
 /// Every proposal must select a movie from the catalogue.
-/// The three movies must be different.
+/// The movies must be different.
 /// Every proposal must have a description of at most 255 characters.
 /// </summary>
 public class CreateVotingSessionRequestValidator
 {
-    public const int RequiredProposals = 3;
+    public const int MinProposals = 1;
+    public const int MaxProposals = 3;
     public const int MaxTextLength = 255;
 
     public static IReadOnlyList<string> Validate(
@@ -26,14 +29,49 @@ public class CreateVotingSessionRequestValidator
             return errors;
         }
 
-        if (request.ScreeningId <= 0)
+        string startTime = request.StartTime?.Trim() ?? string.Empty;
+
+        if (startTime.Length == 0)
         {
-            errors.Add("Screening ID must be greater than 0.");
+            errors.Add("The planned start time is required.");
+        }
+        else if (!DateTime.TryParse(
+            startTime,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None,
+            out DateTime parsed))
+        {
+            errors.Add("The planned start time must be a valid ISO-8601 local date-time.");
+        }
+        else if (parsed <= DateTime.Now.AddHours(24))
+        {
+            errors.Add(
+                "Voting must be published more than 24 hours before the planned screening.");
         }
 
-        if (request.Proposals == null || request.Proposals.Count != RequiredProposals)
+        string room = request.Room?.Trim() ?? string.Empty;
+
+        if (room.Length == 0)
         {
-            errors.Add("Exactly three movie proposals are required.");
+            // The cinema has one room; the client may omit it.
+        }
+        else if (!string.Equals(
+            room,
+            "Auditorium 2",
+            StringComparison.OrdinalIgnoreCase))
+        {
+            errors.Add("The cinema has only one screening room: Auditorium 2.");
+        }
+
+        if (request.Proposals is null || request.Proposals.Count < MinProposals)
+        {
+            errors.Add("At least one movie proposal is required.");
+            return errors;
+        }
+
+        if (request.Proposals.Count > MaxProposals)
+        {
+            errors.Add("No more than three movie proposals are allowed.");
             return errors;
         }
 
@@ -42,7 +80,7 @@ public class CreateVotingSessionRequestValidator
 
         foreach (var proposal in request.Proposals)
         {
-            if (proposal == null)
+            if (proposal is null)
             {
                 errors.Add("Movie proposal cannot be null.");
                 continue;
@@ -59,8 +97,6 @@ public class CreateVotingSessionRequestValidator
                 duplicateReported = true;
             }
 
-            // The value that is sent is trimmed, so the limit is checked
-            // against the value that will actually be stored.
             string description = proposal.Description?.Trim() ?? string.Empty;
 
             if (description.Length == 0)

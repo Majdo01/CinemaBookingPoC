@@ -95,7 +95,7 @@ public class MovieVoteService {
 
         List<MovieVotingSessionEntity> openSessions =
             movieVotingSessionRepository
-                .findByStatusOrderByScreening_StartTimeAsc("OPEN");
+                .findByStatusOrderByPlannedStartTimeAsc("OPEN");
 
         if (openSessions.isEmpty()) {
             throw new ResourceNotFoundException(

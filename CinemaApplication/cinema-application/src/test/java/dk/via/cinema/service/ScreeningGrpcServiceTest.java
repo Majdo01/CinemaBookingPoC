@@ -67,6 +67,9 @@ class ScreeningGrpcServiceTest {
   @Mock
   private MovieService movieService;
 
+  @Mock
+  private ScreeningSlotLock screeningSlotLock;
+
   private ScreeningGrpcService screeningGrpcService;
 
   @BeforeEach
@@ -81,7 +84,7 @@ class ScreeningGrpcServiceTest {
     screeningGrpcService = new ScreeningGrpcService(
         new ScreeningService(
             screeningRepository, movieService, reservationRepository,
-            clock, movieVotingSessionRepository),
+            clock, movieVotingSessionRepository, screeningSlotLock),
         new ReservationService(
             screeningRepository, reservationRepository, clock));
   }

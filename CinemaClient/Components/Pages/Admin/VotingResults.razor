@@ -1,7 +1,9 @@
 ﻿@page "/admin/voting-results"
 @namespace CinemaClient.Components.Pages.Admin
 @using System.Net
+@using System.Text.Json
 @inject IHttpClientFactory HttpClientFactory
+@inject CinemaClient.Services.AdminApiClient AdminApi
 
 <RequireAdmin>
 
@@ -53,6 +55,27 @@ else
                         No student has voted in this voting session yet.
                     </p>
                 }
+
+                @if (!session.IsOpen && session.WinnerMovieId > 0 && session.ScreeningId == 0)
+                {
+                    <div class="mt-3">
+                        <button class="btn btn-primary btn-sm"
+                                disabled="@(creatingSessionId is not null)"
+                                @onclick="() => CreateScreeningAsync(session)">
+                            @(creatingSessionId == session.Id
+                                ? "Creating..."
+                                : $"Create screening for {session.WinnerMovieTitle}")
+                        </button>
+                    </div>
+                }
+
+                @if (screeningNotices.TryGetValue(session.Id, out ScreeningNotice? notice))
+                {
+                    <div class="alert @(notice.IsError ? "alert-danger" : "alert-success") mt-2 mb-0"
+                         role="@(notice.IsError ? "alert" : "status")">
+                        @notice.Text
+                    </div>
+                }
             </div>
         </section>
     }
@@ -63,6 +86,8 @@ else
     private List<VotingSessionDto> sessions = new();
 
     private bool isLoading = true;
+    private long? creatingSessionId;
+    private readonly Dictionary<long, ScreeningNotice> screeningNotices = new();
     private string? errorMessage;
 
     protected override async Task OnInitializedAsync()
@@ -120,8 +145,59 @@ else
     private static string StatusLabel(VotingSessionDto session) =>
         session.IsOpen ? "Voting open" : "Voting closed";
 
+    private async Task CreateScreeningAsync(VotingSessionDto session)
+    {
+        if (creatingSessionId is not null)
+        {
+            return;
+        }
+
+        creatingSessionId = session.Id;
+        screeningNotices.Remove(session.Id);
+
+        try
+        {
+            HttpClient client = AdminApi.CreateClient();
+            using HttpResponseMessage response =
+                await client.PostAsync($"api/voting-sessions/{session.Id}/screening", null);
+
+            if (response.IsSuccessStatusCode)
+            {
+                using JsonDocument json = await JsonDocument.ParseAsync(
+                    await response.Content.ReadAsStreamAsync());
+                if (json.RootElement.TryGetProperty("id", out JsonElement idElement)
+                    && idElement.TryGetInt64(out long screeningId))
+                {
+                    session.ScreeningId = screeningId;
+                }
+
+                screeningNotices[session.Id] = new ScreeningNotice(
+                    false,
+                    $"Screening created for {session.WinnerMovieTitle}.");
+                return;
+            }
+
+            screeningNotices[session.Id] = new ScreeningNotice(
+                true,
+                await ReadApiErrorAsync(response)
+                ?? "The screening could not be created.");
+        }
+        catch (Exception exception)
+        {
+            Console.WriteLine(exception);
+            screeningNotices[session.Id] = new ScreeningNotice(
+                true, "The screening could not be created.");
+        }
+        finally
+        {
+            creatingSessionId = null;
+        }
+    }
+
     private static string VoteTotalLabel(int voteTotal) =>
         voteTotal == 1 ? "1 vote in total" : $"{voteTotal} votes in total";
+
+    private sealed record ScreeningNotice(bool IsError, string Text);
 
     private static async Task<string?> ReadApiErrorAsync(HttpResponseMessage response)
     {

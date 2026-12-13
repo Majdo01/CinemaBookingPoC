@@ -53,6 +53,9 @@ public class VotingSessionsController : ControllerBase
                 room = session.Room,
                 status = session.Status,
                 votingDeadline = session.VotingDeadline,
+                winnerProposalId = session.WinnerProposalId,
+                winnerMovieId = session.WinnerMovieId,
+                winnerMovieTitle = session.WinnerMovieTitle,
                 proposals = session.Proposals.Select(proposal => new
                 {
                     id = proposal.ProposalId,
@@ -184,7 +187,8 @@ public class VotingSessionsController : ControllerBase
         {
             var grpcRequest = new CreateMovieProposalRequest
             {
-                ScreeningId = request!.ScreeningId
+                StartTime = request!.StartTime!.Trim(),
+                Room = request.Room?.Trim() ?? string.Empty
             };
 
             grpcRequest.Proposals.AddRange(
@@ -284,6 +288,9 @@ public class VotingSessionsController : ControllerBase
                 id = response.VotingSessionId,
                 status = response.Status,
                 votingDeadline = response.VotingDeadline,
+                winnerProposalId = response.WinnerProposalId,
+                winnerMovieId = response.WinnerMovieId,
+                winnerMovieTitle = response.WinnerMovieTitle,
                 message = response.Message
             });
         }
@@ -294,6 +301,69 @@ public class VotingSessionsController : ControllerBase
         }
     }
     
+    /// <summary>
+    /// Creates the real screening from the winning proposal of a CLOSED voting
+    /// session, using the planned date, time and room stored in the session.
+    /// </summary>
+    [HttpPost("{votingSessionId:long}/screening")]
+    [Authorize(Roles = AdminRoles.Admin)]
+    public async Task<IActionResult> CreateScreeningFromWinner(
+        long votingSessionId,
+        CancellationToken cancellationToken)
+    {
+        if (votingSessionId <= 0)
+        {
+            return GrpcErrorHandler.Error(
+                StatusCodes.Status400BadRequest,
+                "Voting session ID must be greater than 0.");
+        }
+
+        try
+        {
+            var response = await movieProposalService
+                .CreateScreeningFromWinnerAsync(
+                    new CreateScreeningFromWinnerRequest
+                    {
+                        VotingSessionId = votingSessionId
+                    },
+                    cancellationToken);
+
+            if (!response.Success)
+            {
+                return GrpcErrorHandler.Error(
+                    StatusCodes.Status400BadRequest,
+                    string.IsNullOrWhiteSpace(response.Message)
+                        ? "The screening could not be created."
+                        : response.Message);
+            }
+
+            var screening = response.Screening;
+
+            if (screening is null)
+            {
+                return GrpcErrorHandler.Error(
+                    StatusCodes.Status502BadGateway,
+                    "The Cinema application server did not return the created screening.");
+            }
+
+            return StatusCode(
+                StatusCodes.Status201Created,
+                new
+                {
+                    id = screening.Id,
+                    movieId = screening.MovieId,
+                    movieTitle = screening.MovieTitle,
+                    startTime = screening.StartTime,
+                    room = screening.Room
+                });
+        }
+        catch (RpcException exception)
+        {
+            return GrpcErrorHandler.GrpcFailure(
+                exception, logger, "creating a screening from the winning proposal");
+        }
+    }
+
     private static VotingResultDto ToDto(VotingResult proposal) =>
         new(
             proposal.ProposalId,

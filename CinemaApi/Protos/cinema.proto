@@ -134,8 +134,13 @@ message MovieProposal {
 }
 
 message CreateMovieProposalRequest {
+  // Field 1 (screening_id) is kept for wire compatibility with older callers.
+  // It is ignored: a voting session now owns its planned slot and needs no
+  // screening. New callers send start_time and room instead.
   int64 screening_id = 1;
   repeated MovieProposal proposals = 2;
+  string start_time = 3;
+  string room = 4;
 }
 
 message CreateMovieProposalResponse {
@@ -156,8 +161,8 @@ message PublishedMovieProposal {
   string status = 6;
 }
 
-// A voting session together with the screening it belongs to and the
-// proposals it contains.
+// A voting session together with its planned slot and the proposals it
+// contains. screening_id is 0 until the screening has been created.
 message PublishedVotingSession {
   int64 voting_session_id = 1;
   int64 screening_id = 2;
@@ -166,6 +171,9 @@ message PublishedVotingSession {
   string status = 5;
   repeated PublishedMovieProposal proposals = 6;
   string voting_deadline = 7;
+  int64 winner_proposal_id = 8;
+  int64 winner_movie_id = 9;
+  string winner_movie_title = 10;
 }
 
 message CloseVotingSessionRequest {
@@ -178,6 +186,19 @@ message CloseVotingSessionResponse {
   int64 voting_session_id = 3;
   string status = 4;
   string voting_deadline = 5;
+  int64 winner_proposal_id = 6;
+  int64 winner_movie_id = 7;
+  string winner_movie_title = 8;
+}
+
+message CreateScreeningFromWinnerRequest {
+  int64 voting_session_id = 1;
+}
+
+message CreateScreeningFromWinnerResponse {
+  bool success = 1;
+  string message = 2;
+  Screening screening = 3;
 }
 
 message RemoveMovieProposalRequest {
@@ -230,12 +251,16 @@ message GetVotingResultsResponse {
 
 message VotingSessionResult {
   int64 voting_session_id = 1;
+  // 0 while no screening has been created from this voting session yet.
   int64 screening_id = 2;
   string start_time = 3;
   string room = 4;
   string status = 5;
   repeated VotingResult proposals = 6;
   string voting_deadline = 7;
+  int64 winner_proposal_id = 8;
+  int64 winner_movie_id = 9;
+  string winner_movie_title = 10;
 }
 
 message GetAllVotingResultsRequest {
@@ -279,6 +304,12 @@ service MovieProposalService {
 
   rpc RemoveMovieProposal(RemoveMovieProposalRequest)
       returns (RemoveMovieProposalResponse);
+
+  // Creates the real screening from the winning proposal of a CLOSED voting
+  // session. Fails when voting is still open, when no proposal won, or when a
+  // screening was already created for this session.
+  rpc CreateScreeningFromWinner(CreateScreeningFromWinnerRequest)
+      returns (CreateScreeningFromWinnerResponse);
 }
 
 service MovieCatalogueService {

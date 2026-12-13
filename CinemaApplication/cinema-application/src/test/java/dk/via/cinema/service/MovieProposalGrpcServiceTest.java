@@ -7,9 +7,12 @@ import dk.via.cinema.entity.ScreeningEntity;
 import dk.via.cinema.exception.InvalidRequestException;
 import dk.via.cinema.grpc.CreateMovieProposalRequest;
 import dk.via.cinema.grpc.CreateMovieProposalResponse;
+import dk.via.cinema.grpc.CreateScreeningFromWinnerRequest;
+import dk.via.cinema.grpc.CreateScreeningFromWinnerResponse;
 import dk.via.cinema.grpc.MovieProposal;
 import dk.via.cinema.grpc.PublishedVotingSession;
 import dk.via.cinema.repository.MovieProposalRepository;
+import dk.via.cinema.repository.MovieVoteRepository;
 import dk.via.cinema.repository.MovieVotingSessionRepository;
 import dk.via.cinema.repository.ScreeningRepository;
 import io.grpc.Status;
@@ -55,7 +58,13 @@ class MovieProposalGrpcServiceTest {
     private ScreeningRepository screeningRepository;
 
     @Mock
+    private MovieVoteRepository movieVoteRepository;
+
+    @Mock
     private MovieService movieService;
+
+    @Mock
+    private ScreeningSlotLock screeningSlotLock;
 
     private MovieProposalGrpcService movieProposalGrpcService;
 
@@ -71,7 +80,9 @@ class MovieProposalGrpcServiceTest {
                 movieProposalRepository,
                 movieVotingSessionRepository,
                 screeningRepository,
+                movieVoteRepository,
                 movieService,
+                screeningSlotLock,
                 clock));
     }
 
@@ -83,7 +94,7 @@ class MovieProposalGrpcServiceTest {
                 new CapturingObserver<>();
 
         movieProposalGrpcService.createMovieProposals(
-                request(10L, threeProposals()), observer);
+                request("2026-12-05T21:00:00", "Auditorium 2", threeProposals()), observer);
 
         assertNull(observer.error, "a successful publication must not report an error");
         assertTrue(observer.completed, "the response must be completed");
@@ -99,7 +110,7 @@ class MovieProposalGrpcServiceTest {
         PublishedVotingSession session = response.getVotingSession();
 
         assertEquals(3L, session.getVotingSessionId());
-        assertEquals(10L, session.getScreeningId());
+        assertEquals(0L, session.getScreeningId());
         assertEquals("2026-12-05T21:00", session.getStartTime());
         assertEquals("Auditorium 2", session.getRoom());
         assertEquals("OPEN", session.getStatus());
@@ -132,7 +143,7 @@ class MovieProposalGrpcServiceTest {
                 new CapturingObserver<>();
 
         movieProposalGrpcService.createMovieProposals(
-                request(10L, List.of(
+                request("2026-12-05T21:00:00", "Auditorium 2", List.of(
                         new MovieProposalService.MovieProposalInput(
                                 1L, "  Paul and the Fremen.  "),
                         new MovieProposalService.MovieProposalInput(2L, "b"),
@@ -147,19 +158,21 @@ class MovieProposalGrpcServiceTest {
     }
 
     @Test
-    void createMovieProposalsWithTwoProposalsReportsInvalidArgument() {
+    void createMovieProposalsWithFourProposalsReportsInvalidArgument() {
         CapturingObserver<CreateMovieProposalResponse> observer =
                 new CapturingObserver<>();
 
         movieProposalGrpcService.createMovieProposals(
-                request(10L, List.of(
+                request("2026-12-05T21:00:00", "Auditorium 2", List.of(
                         new MovieProposalService.MovieProposalInput(1L, "a"),
-                        new MovieProposalService.MovieProposalInput(2L, "b"))),
+                        new MovieProposalService.MovieProposalInput(2L, "b"),
+                        new MovieProposalService.MovieProposalInput(3L, "c"),
+                        new MovieProposalService.MovieProposalInput(4L, "d"))),
                 observer);
 
         StatusRuntimeException error = observer.status();
         assertEquals(Status.Code.INVALID_ARGUMENT, error.getStatus().getCode());
-        assertEquals("Exactly three movie proposals are required.",
+        assertEquals("No more than three movie proposals are allowed.",
                 error.getStatus().getDescription());
         assertTrue(observer.values.isEmpty());
         assertFalse(observer.completed);
@@ -171,7 +184,7 @@ class MovieProposalGrpcServiceTest {
                 new CapturingObserver<>();
 
         movieProposalGrpcService.createMovieProposals(
-                request(10L, List.of(
+                request("2026-12-05T21:00:00", "Auditorium 2", List.of(
                         new MovieProposalService.MovieProposalInput(0L, "a"),
                         new MovieProposalService.MovieProposalInput(2L, "b"),
                         new MovieProposalService.MovieProposalInput(3L, "c"))),
@@ -187,7 +200,7 @@ class MovieProposalGrpcServiceTest {
                 new CapturingObserver<>();
 
         movieProposalGrpcService.createMovieProposals(
-                request(10L, List.of(
+                request("2026-12-05T21:00:00", "Auditorium 2", List.of(
                         new MovieProposalService.MovieProposalInput(1L, "a"),
                         new MovieProposalService.MovieProposalInput(1L, "b"),
                         new MovieProposalService.MovieProposalInput(3L, "c"))),
@@ -205,7 +218,7 @@ class MovieProposalGrpcServiceTest {
                 new CapturingObserver<>();
 
         movieProposalGrpcService.createMovieProposals(
-                request(10L, List.of(
+                request("2026-12-05T21:00:00", "Auditorium 2", List.of(
                         new MovieProposalService.MovieProposalInput(
                                 1L, "A".repeat(256)),
                         new MovieProposalService.MovieProposalInput(2L, "b"),
@@ -228,7 +241,7 @@ class MovieProposalGrpcServiceTest {
                 new CapturingObserver<>();
 
         movieProposalGrpcService.createMovieProposals(
-                request(10L, List.of(
+                request("2026-12-05T21:00:00", "Auditorium 2", List.of(
                         new MovieProposalService.MovieProposalInput(1L, "a"),
                         new MovieProposalService.MovieProposalInput(2L, "b"),
                         new MovieProposalService.MovieProposalInput(99L, "c"))),
@@ -240,39 +253,21 @@ class MovieProposalGrpcServiceTest {
     }
 
     @Test
-    void createMovieProposalsForAnUnknownScreeningReportsNotFound() {
+    void createMovieProposalsForADuplicatePlannedSlotReportsAlreadyExists() {
         stubMovies();
-        when(screeningRepository.findById(99L)).thenReturn(Optional.empty());
-
-        CapturingObserver<CreateMovieProposalResponse> observer =
-                new CapturingObserver<>();
-
-        movieProposalGrpcService.createMovieProposals(
-                request(99L, threeProposals()), observer);
-
-        StatusRuntimeException error = observer.status();
-        assertEquals(Status.Code.NOT_FOUND, error.getStatus().getCode());
-        assertTrue(error.getStatus().getDescription().contains("99"));
-        assertFalse(observer.completed);
-    }
-
-    @Test
-    void createMovieProposalsForAScreeningThatAlreadyHasASessionReportsAlreadyExists() {
-        stubMovies();
-        when(screeningRepository.findById(10L))
-                .thenReturn(Optional.of(screening(10L)));
-        when(movieVotingSessionRepository.existsByScreening_Id(10L))
+        when(movieVotingSessionRepository.existsByPlannedStartTimeAndRoom(
+                LocalDateTime.parse("2026-12-05T21:00:00"), "Auditorium 2"))
                 .thenReturn(true);
 
         CapturingObserver<CreateMovieProposalResponse> observer =
                 new CapturingObserver<>();
 
         movieProposalGrpcService.createMovieProposals(
-                request(10L, threeProposals()), observer);
+                request("2026-12-05T21:00:00", "Auditorium 2", threeProposals()), observer);
 
         StatusRuntimeException error = observer.status();
         assertEquals(Status.Code.ALREADY_EXISTS, error.getStatus().getCode());
-        assertEquals("A voting session already exists for this screening.",
+        assertEquals("A voting session already exists for this planned screening slot.",
                 error.getStatus().getDescription());
     }
 
@@ -281,24 +276,23 @@ class MovieProposalGrpcServiceTest {
         // Simulates a simultaneous request that published this screening
         // between the existence check and the insert.
         stubMovies();
-        when(screeningRepository.findById(10L))
-                .thenReturn(Optional.of(screening(10L)));
-        when(movieVotingSessionRepository.existsByScreening_Id(10L))
+        when(movieVotingSessionRepository.existsByPlannedStartTimeAndRoom(
+                LocalDateTime.parse("2026-12-05T21:00:00"), "Auditorium 2"))
                 .thenReturn(false);
         when(movieVotingSessionRepository.save(any(MovieVotingSessionEntity.class)))
                 .thenThrow(new DataIntegrityViolationException(
                         "duplicate key value violates unique constraint "
-                                + "\"uq_voting_sessions_screening\""));
+                                + "\"uq_voting_sessions_planned_slot\""));
 
         CapturingObserver<CreateMovieProposalResponse> observer =
                 new CapturingObserver<>();
 
         movieProposalGrpcService.createMovieProposals(
-                request(10L, threeProposals()), observer);
+                request("2026-12-05T21:00:00", "Auditorium 2", threeProposals()), observer);
 
         StatusRuntimeException error = observer.status();
         assertEquals(Status.Code.ALREADY_EXISTS, error.getStatus().getCode());
-        assertEquals("A voting session already exists for this screening.",
+        assertEquals("A voting session already exists for this planned screening slot.",
                 error.getStatus().getDescription());
 
         // Database details must never reach the client.
@@ -316,7 +310,7 @@ class MovieProposalGrpcServiceTest {
                 new CapturingObserver<>();
 
         movieProposalGrpcService.createMovieProposals(
-                request(10L, threeProposals()), observer);
+                request("2026-12-05T21:00:00", "Auditorium 2", threeProposals()), observer);
 
         StatusRuntimeException error = observer.status();
         assertEquals(Status.Code.UNAVAILABLE, error.getStatus().getCode());
@@ -334,7 +328,7 @@ class MovieProposalGrpcServiceTest {
                 new CapturingObserver<>();
 
         movieProposalGrpcService.createMovieProposals(
-                request(10L, threeProposals()), observer);
+                request("2026-12-05T21:00:00", "Auditorium 2", threeProposals()), observer);
 
         StatusRuntimeException error = observer.status();
         assertEquals(Status.Code.INTERNAL, error.getStatus().getCode());
@@ -343,6 +337,151 @@ class MovieProposalGrpcServiceTest {
         assertFalse(error.getStatus().getDescription()
                 .contains("unexpected failure"));
         assertFalse(observer.completed);
+    }
+
+    @Test
+    void createScreeningFromWinnerReturnsTheCreatedScreening() {
+        MovieVotingSessionEntity session = closedSessionWithWinner(7L);
+
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(session));
+        when(screeningRepository.existsByStartTimeAndRoom(
+                session.getPlannedStartTime(), "Auditorium 2"))
+                .thenReturn(false);
+        when(screeningRepository.save(any(ScreeningEntity.class)))
+                .thenAnswer(invocation -> {
+                    ScreeningEntity saved = invocation.getArgument(0);
+                    ReflectionTestUtils.setField(saved, "id", 42L);
+                    return saved;
+                });
+        when(movieVotingSessionRepository.save(session))
+                .thenReturn(session);
+
+        CapturingObserver<CreateScreeningFromWinnerResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createScreeningFromWinner(
+                CreateScreeningFromWinnerRequest.newBuilder()
+                        .setVotingSessionId(7L)
+                        .build(),
+                observer);
+
+        assertNull(observer.error);
+        assertTrue(observer.completed);
+        assertEquals(1, observer.values.size());
+
+        CreateScreeningFromWinnerResponse response = observer.values.get(0);
+        assertTrue(response.getSuccess());
+        assertEquals(42L, response.getScreening().getId());
+        assertEquals(1L, response.getScreening().getMovieId());
+        assertEquals("Dune: Part Two",
+                response.getScreening().getMovieTitle());
+        assertEquals("Auditorium 2", response.getScreening().getRoom());
+    }
+
+    @Test
+    void createScreeningFromWinnerForAnOpenSessionReportsFailedPrecondition() {
+        MovieVotingSessionEntity session = new MovieVotingSessionEntity(
+                LocalDateTime.parse("2026-12-05T21:00:00"),
+                "Auditorium 2");
+        ReflectionTestUtils.setField(session, "id", 7L);
+
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(session));
+
+        CapturingObserver<CreateScreeningFromWinnerResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createScreeningFromWinner(
+                CreateScreeningFromWinnerRequest.newBuilder()
+                        .setVotingSessionId(7L)
+                        .build(),
+                observer);
+
+        assertEquals(Status.Code.FAILED_PRECONDITION,
+                observer.status().getStatus().getCode());
+        assertTrue(observer.status().getStatus().getDescription()
+                .contains("Voting must be closed"));
+    }
+
+    @Test
+    void createScreeningFromWinnerForAnUnknownSessionReportsNotFound() {
+        when(movieVotingSessionRepository.findByIdForUpdate(99L))
+                .thenReturn(Optional.empty());
+
+        CapturingObserver<CreateScreeningFromWinnerResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createScreeningFromWinner(
+                CreateScreeningFromWinnerRequest.newBuilder()
+                        .setVotingSessionId(99L)
+                        .build(),
+                observer);
+
+        assertEquals(Status.Code.NOT_FOUND,
+                observer.status().getStatus().getCode());
+    }
+
+    @Test
+    void createScreeningFromWinnerReportsAlreadyExistsWhenTheDatabaseRejectsIt() {
+        MovieVotingSessionEntity session = closedSessionWithWinner(7L);
+
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenReturn(Optional.of(session));
+        when(screeningRepository.existsByStartTimeAndRoom(
+                session.getPlannedStartTime(), "Auditorium 2"))
+                .thenReturn(false);
+        when(screeningRepository.save(any(ScreeningEntity.class)))
+                .thenThrow(new DataIntegrityViolationException(
+                        "duplicate key value violates unique constraint"));
+
+        CapturingObserver<CreateScreeningFromWinnerResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createScreeningFromWinner(
+                CreateScreeningFromWinnerRequest.newBuilder()
+                        .setVotingSessionId(7L)
+                        .build(),
+                observer);
+
+        assertEquals(Status.Code.ALREADY_EXISTS,
+                observer.status().getStatus().getCode());
+    }
+
+    @Test
+    void createScreeningFromWinnerReportsUnavailableWhenTheDatabaseIsDown() {
+        when(movieVotingSessionRepository.findByIdForUpdate(7L))
+                .thenThrow(new DataAccessResourceFailureException(
+                        "connection refused"));
+
+        CapturingObserver<CreateScreeningFromWinnerResponse> observer =
+                new CapturingObserver<>();
+
+        movieProposalGrpcService.createScreeningFromWinner(
+                CreateScreeningFromWinnerRequest.newBuilder()
+                        .setVotingSessionId(7L)
+                        .build(),
+                observer);
+
+        assertEquals(Status.Code.UNAVAILABLE,
+                observer.status().getStatus().getCode());
+    }
+
+    private static MovieVotingSessionEntity closedSessionWithWinner(long id) {
+        MovieVotingSessionEntity session = new MovieVotingSessionEntity(
+                LocalDateTime.parse("2026-12-05T21:00:00"),
+                "Auditorium 2");
+        ReflectionTestUtils.setField(session, "id", id);
+
+        MovieProposalEntity winner = new MovieProposalEntity(
+                session, movie(1L, "Dune: Part Two"),
+                "Paul and the Fremen.", 1);
+        ReflectionTestUtils.setField(winner, "id", 100L);
+
+        session.determineWinner(winner);
+        session.close();
+
+        return session;
     }
 
     private void stubMovies() {
@@ -356,9 +495,8 @@ class MovieProposalGrpcServiceTest {
 
     private void mockSuccessfulPublication() {
         stubMovies();
-        when(screeningRepository.findById(10L))
-                .thenReturn(Optional.of(screening(10L)));
-        when(movieVotingSessionRepository.existsByScreening_Id(10L))
+        when(movieVotingSessionRepository.existsByPlannedStartTimeAndRoom(
+                LocalDateTime.parse("2026-12-05T21:00:00"), "Auditorium 2"))
                 .thenReturn(false);
 
         when(movieVotingSessionRepository.save(any(MovieVotingSessionEntity.class)))
@@ -383,11 +521,14 @@ class MovieProposalGrpcServiceTest {
     }
 
     private static CreateMovieProposalRequest request(
-            long screeningId,
+            String startTime,
+            String room,
             List<MovieProposalService.MovieProposalInput> proposals) {
 
         CreateMovieProposalRequest.Builder builder =
-                CreateMovieProposalRequest.newBuilder().setScreeningId(screeningId);
+                CreateMovieProposalRequest.newBuilder()
+                        .setStartTime(startTime)
+                        .setRoom(room);
 
         for (MovieProposalService.MovieProposalInput proposal : proposals) {
             builder.addProposals(MovieProposal.newBuilder()

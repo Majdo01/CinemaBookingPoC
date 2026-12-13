@@ -18,17 +18,24 @@ internal sealed class FakeMovieProposalService : IMovieProposalService
     public Func<RemoveMovieProposalRequest, CancellationToken, Task<RemoveMovieProposalResponse>>?
         RemoveHandler { get; set; }
 
+    public Func<CreateScreeningFromWinnerRequest, CancellationToken, Task<CreateScreeningFromWinnerResponse>>?
+        CreateScreeningHandler { get; set; }
+
     public int Calls { get; private set; }
 
     public int CloseCalls { get; private set; }
 
     public int RemoveCalls { get; private set; }
 
+    public int CreateScreeningCalls { get; private set; }
+
     public CreateMovieProposalRequest? LastRequest { get; private set; }
 
     public CloseVotingSessionRequest? LastCloseRequest { get; private set; }
 
     public RemoveMovieProposalRequest? LastRemoveRequest { get; private set; }
+
+    public CreateScreeningFromWinnerRequest? LastCreateScreeningRequest { get; private set; }
 
     public Task<CreateMovieProposalResponse> CreateMovieProposalsAsync(
         CreateMovieProposalRequest request,
@@ -73,5 +80,20 @@ internal sealed class FakeMovieProposalService : IMovieProposalService
         }
 
         return RemoveHandler(request, cancellationToken);
+    }
+
+    public Task<CreateScreeningFromWinnerResponse> CreateScreeningFromWinnerAsync(
+        CreateScreeningFromWinnerRequest request,
+        CancellationToken cancellationToken)
+    {
+        CreateScreeningCalls++;
+        LastCreateScreeningRequest = request;
+
+        if (CreateScreeningHandler is null)
+        {
+            throw new InvalidOperationException("No create screening handler was configured.");
+        }
+
+        return CreateScreeningHandler(request, cancellationToken);
     }
 }

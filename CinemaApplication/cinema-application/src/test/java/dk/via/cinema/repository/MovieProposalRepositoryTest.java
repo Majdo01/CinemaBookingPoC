@@ -4,11 +4,13 @@ import dk.via.cinema.entity.MovieEntity;
 import dk.via.cinema.entity.MovieProposalEntity;
 import dk.via.cinema.entity.MovieVotingSessionEntity;
 import dk.via.cinema.entity.ScreeningEntity;
+import dk.via.cinema.service.ScreeningSlotLock;
 import dk.via.cinema_application.CinemaApplication;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -16,6 +18,7 @@ import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -42,6 +45,12 @@ class MovieProposalRepositoryTest {
     @Autowired
     private MovieRepository movieRepository;
 
+    @Autowired
+    private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private ScreeningSlotLock screeningSlotLock;
+
     @Test
     void shouldReadTheProposalsOfASessionInPublicationOrder() {
         ScreeningEntity screening = screeningRepository.save(
@@ -51,7 +60,7 @@ class MovieProposalRepositoryTest {
                         "Auditorium 2"));
 
         MovieVotingSessionEntity session = movieVotingSessionRepository.save(
-                new MovieVotingSessionEntity(screening));
+                new MovieVotingSessionEntity(screening.getStartTime(), screening.getRoom()));
 
         movieProposalRepository.saveAll(List.of(
                 new MovieProposalEntity(session, movie("Repo Third"), "c", 3),
@@ -83,7 +92,7 @@ class MovieProposalRepositoryTest {
                         "Auditorium 2"));
 
         MovieVotingSessionEntity session = movieVotingSessionRepository.save(
-                new MovieVotingSessionEntity(screening));
+                new MovieVotingSessionEntity(screening.getStartTime(), screening.getRoom()));
 
         MovieEntity dune = movie("Repo Dune");
 
@@ -111,11 +120,11 @@ class MovieProposalRepositoryTest {
 
         MovieVotingSessionEntity afternoonSession =
                 movieVotingSessionRepository.save(
-                        new MovieVotingSessionEntity(afternoon));
+                        new MovieVotingSessionEntity(afternoon.getStartTime(), afternoon.getRoom()));
 
         MovieVotingSessionEntity eveningSession =
                 movieVotingSessionRepository.save(
-                        new MovieVotingSessionEntity(evening));
+                        new MovieVotingSessionEntity(evening.getStartTime(), evening.getRoom()));
 
         movieVotingSessionRepository.flush();
 
@@ -127,7 +136,7 @@ class MovieProposalRepositoryTest {
         // Both rows exist as OPEN sessions, which the V5 index forbade.
         List<Long> openSessionIds =
                 movieVotingSessionRepository
-                        .findByStatusOrderByScreening_StartTimeAsc("OPEN")
+                        .findByStatusOrderByPlannedStartTimeAsc("OPEN")
                         .stream()
                         .map(MovieVotingSessionEntity::getId)
                         .toList();
@@ -145,12 +154,12 @@ class MovieProposalRepositoryTest {
                         "Auditorium 2"));
 
         movieVotingSessionRepository.saveAndFlush(
-                new MovieVotingSessionEntity(screening));
+                new MovieVotingSessionEntity(screening.getStartTime(), screening.getRoom()));
 
         assertThrows(
                 DataIntegrityViolationException.class,
                 () -> movieVotingSessionRepository.saveAndFlush(
-                        new MovieVotingSessionEntity(screening)));
+                        new MovieVotingSessionEntity(screening.getStartTime(), screening.getRoom())));
     }
 
     @Test
@@ -162,7 +171,7 @@ class MovieProposalRepositoryTest {
                         "Auditorium 2"));
 
         MovieVotingSessionEntity session = movieVotingSessionRepository.saveAndFlush(
-                new MovieVotingSessionEntity(screening));
+                new MovieVotingSessionEntity(screening.getStartTime(), screening.getRoom()));
 
         movieProposalRepository.saveAndFlush(
                 new MovieProposalEntity(session, movie("Repo Pos A"), "a", 1));
@@ -182,7 +191,7 @@ class MovieProposalRepositoryTest {
                         "Auditorium 2"));
 
         MovieVotingSessionEntity session = movieVotingSessionRepository.saveAndFlush(
-                new MovieVotingSessionEntity(screening));
+                new MovieVotingSessionEntity(screening.getStartTime(), screening.getRoom()));
 
         MovieEntity repeated = movie("Repo Repeated");
 
@@ -193,6 +202,49 @@ class MovieProposalRepositoryTest {
                 DataIntegrityViolationException.class,
                 () -> movieProposalRepository.saveAndFlush(
                         new MovieProposalEntity(session, repeated, "b", 2)));
+    }
+
+    @Test
+    void shouldTakeThePerSlotDatabaseLock() {
+        LocalDateTime slot = LocalDateTime.of(2026, 12, 17, 19, 0);
+
+        screeningSlotLock.lock(slot, "Auditorium 2");
+        screeningSlotLock.lock(slot, "Auditorium 2");
+
+        assertNotNull(slot);
+    }
+
+    @Test
+    void shouldKeepTheVotingSessionWhenItsScreeningIsDeleted() {
+        ScreeningEntity screening = screeningRepository.saveAndFlush(
+                new ScreeningEntity(
+                        "Test Movie",
+                        LocalDateTime.of(2026, 12, 16, 18, 30),
+                        "Auditorium 2"));
+
+        MovieVotingSessionEntity session = new MovieVotingSessionEntity(
+                screening.getStartTime(), screening.getRoom());
+        session.close();
+
+        session = movieVotingSessionRepository.saveAndFlush(session);
+        Long sessionId = session.getId();
+
+        // Link the two rows through SQL so the test starts from the state the
+        // application writes, without an unmanaged entity graph.
+        jdbcTemplate.update(
+                "update movie_voting_sessions set screening_id = ? where id = ?",
+                screening.getId(), sessionId);
+
+        jdbcTemplate.update(
+                "delete from screenings where id = ?",
+                screening.getId());
+
+        var row = jdbcTemplate.queryForMap(
+                "select screening_id, status from movie_voting_sessions where id = ?",
+                sessionId);
+
+        assertNull(row.get("screening_id"));
+        assertEquals("CLOSED", row.get("status"));
     }
 
     private MovieEntity movie(String title) {

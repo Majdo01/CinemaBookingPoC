@@ -15,4 +15,8 @@ public interface IMovieProposalService
     Task<RemoveMovieProposalResponse> RemoveMovieProposalAsync(
         RemoveMovieProposalRequest request,
         CancellationToken cancellationToken = default);
+
+    Task<CreateScreeningFromWinnerResponse> CreateScreeningFromWinnerAsync(
+        CreateScreeningFromWinnerRequest request,
+        CancellationToken cancellationToken = default);
 }

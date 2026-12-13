@@ -51,7 +51,16 @@ public class VotingResultsGrpcService
                 .setRoom(result.room())
                 .setStatus(result.status())
                 .setVotingDeadline(
-                    result.votingDeadline().toString());
+                    result.votingDeadline().toString())
+                .setWinnerProposalId(
+                    result.winnerProposalId() == null
+                        ? 0L : result.winnerProposalId())
+                .setWinnerMovieId(
+                    result.winnerMovieId() == null
+                        ? 0L : result.winnerMovieId())
+                .setWinnerMovieTitle(
+                    result.winnerMovieTitle() == null
+                        ? "" : result.winnerMovieTitle());
 
         for (MovieVoteService.VotingResult proposal
             : result.proposals()) {
